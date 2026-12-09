@@ -23,7 +23,6 @@ export function Navigation() {
           <ul className="nav-list">
             <li><NavLink to="/" end>Home</NavLink></li>
             <li><NavLink to="/analysis">Analysis</NavLink></li>
-            <li><NavLink to="/history">History</NavLink></li>
           </ul>
         </nav>
         <ThemeToggle />

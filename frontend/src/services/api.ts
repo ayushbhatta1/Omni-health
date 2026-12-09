@@ -1,5 +1,3 @@
-import type { AnalysisHistory } from '../types';
-
 export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
 export interface AnalysisResponse {
@@ -73,6 +71,3 @@ export const analyzeText = (text: string, signal?: AbortSignal) =>
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text }),
   });
-
-// The backend keeps no history, so /history currently always returns [].
-export const getAnalysisHistory = () => request<AnalysisHistory[]>('/history');

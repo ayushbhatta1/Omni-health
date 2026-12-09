@@ -16,17 +16,6 @@ export interface User {
   lastLogin: Date;
 }
 
-export interface AnalysisHistory {
-  id: string;
-  userId: string;
-  type: 'image' | 'audio' | 'video' | 'text';
-  date: Date;
-  findings: string[];
-  recommendations: string[];
-  confidence: number;
-  fileUrl?: string;
-}
-
 export interface ApiError {
   message: string;
   code: string;
