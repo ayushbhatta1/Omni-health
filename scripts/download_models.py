@@ -1,7 +1,13 @@
 import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 import torch
 from transformers import CLIPProcessor, CLIPModel, Wav2Vec2Processor, Wav2Vec2Model, AutoTokenizer, AutoModelForSequenceClassification
 from ultralytics import YOLO
+
+from app.ai_models import MODELS_DIR, YOLO_WEIGHTS
 
 def download_models():
     """
@@ -10,8 +16,8 @@ def download_models():
     print("Downloading model weights...")
     
     # Weights go to the default Hugging Face cache, which is where the analyzers
-    # in app/ai_models load them from. Run from the repository root so that
-    # yolov8n.pt lands where the analyzers look for it.
+    # in app/ai_models load them from. yolov8n.pt goes to models/ in the
+    # repository, where the analyzers look for it.
     # Download CLIP model
     print("Downloading CLIP model...")
     CLIPModel.from_pretrained("openai/clip-vit-base-patch32")
@@ -29,7 +35,8 @@ def download_models():
     
     # Download YOLOv8 model
     print("Downloading YOLOv8 model...")
-    YOLO('yolov8n.pt')
+    MODELS_DIR.mkdir(exist_ok=True)
+    YOLO(str(YOLO_WEIGHTS))
     
     print("All models downloaded successfully!")
 

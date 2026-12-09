@@ -1,5 +1,6 @@
 """Analyzer behaviour with the ML packages replaced by small fakes."""
 import importlib
+import importlib.util
 import os
 import sys
 import types
@@ -211,3 +212,15 @@ def test_image_garbage_raises_decode_error(monkeypatch, tmp_path):
     path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 10)
     with pytest.raises(InputDecodeError):
         vision.VisionAnalyzer().analyze_image(str(path))
+
+
+def test_yolo_weights_load_from_models_dir_not_cwd(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    video = _import_fresh(monkeypatch, "video", _fake_video_modules(n_frames=1, fps=30.0))
+    path = video.VideoAnalyzer().yolo_model.path
+    assert os.path.isabs(path)
+    assert path == os.path.join(ROOT, "models", "yolov8n.pt")
+    if importlib.util.find_spec("PIL"):
+        fakes, _ = _fake_vision_modules()
+        vision = _import_fresh(monkeypatch, "vision", fakes)
+        assert vision.VisionAnalyzer().yolo_model.path == path

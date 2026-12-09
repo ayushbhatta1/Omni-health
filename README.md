@@ -42,11 +42,11 @@ Without the ML extras every analysis endpoint returns 503, except red-flag text,
 python3.12 -m venv .venv-ml
 source .venv-ml/bin/activate
 pip install -r requirements.txt
-python scripts/download_models.py   # run from the repository root
+python scripts/download_models.py
 HF_HUB_OFFLINE=1 python -m app.main
 ```
 
-`download_models.py` fills the default Hugging Face cache and puts `yolov8n.pt` in the current directory, which is where the analyzers load them from. Without it, weights download on first use. After downloading, `HF_HUB_OFFLINE=1` keeps Transformers from going online. Model weights are gitignored; never commit them.
+`download_models.py` fills the default Hugging Face cache and puts `yolov8n.pt` in `models/` at the repository root, which is where the analyzers load them from (never the current directory). Without it, weights download on first use. After downloading, `HF_HUB_OFFLINE=1` keeps Transformers from going online. Model weights are gitignored; never commit them.
 
 ### Frontend
 
