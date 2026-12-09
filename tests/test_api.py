@@ -188,6 +188,11 @@ def test_cors_allows_configured_origin_only():
     assert "access-control-allow-origin" not in bad.headers
 
 
+def test_cors_exposes_retry_after():
+    res = client.post("/analyze/text", json={"text": "sample"}, headers={"Origin": "http://localhost:5173"})
+    assert "retry-after" in res.headers.get("access-control-expose-headers", "").lower()
+
+
 def test_500_has_no_stack_trace_or_private_details(monkeypatch, caplog):
     def crash(**kwargs):
         raise ValueError("secret symptom text at /home/user/private/path.py")

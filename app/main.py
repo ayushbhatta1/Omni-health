@@ -298,6 +298,8 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
+    # The frontend reads Retry-After to tell a busy server from a missing model
+    expose_headers=["Retry-After"],
 )
 
 
