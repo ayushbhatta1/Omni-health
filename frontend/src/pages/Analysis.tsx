@@ -20,6 +20,7 @@ const title = (mode: Mode) => mode[0].toUpperCase() + mode.slice(1);
 
 function Intake({ mode }: { mode: Mode }) {
   const id = useId();
+  const [inspect, setInspect] = useState(true);
   const [file, setFile] = useState<File | null>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -75,8 +76,8 @@ function Intake({ mode }: { mode: Mode }) {
     if (focusLoading) setFocusTo('loading');
     try {
       const response = mode === 'text'
-        ? await analyzeText(text.trim(), abort.signal)
-        : await media[mode].send(file!, abort.signal);
+        ? await analyzeText(text.trim(), abort.signal, inspect)
+        : await media[mode].send(file!, abort.signal, inspect);
       setResult(response);
     } catch (err) {
       if (abort.signal.aborted) return;
@@ -128,6 +129,15 @@ function Intake({ mode }: { mode: Mode }) {
           )}
           <p id={`${id}-help`} className={overLimit ? 'field__error' : 'field__help'}>{help}</p>
           {fieldError && <p id={`${id}-error`} className="field__error" role="alert">{fieldError}</p>}
+        </div>
+        <div className="field">
+          <label htmlFor={id + '-method'}>Processing method</label>
+          <select id={id + '-method'} disabled={busy} value={inspect ? 'inspect' : 'model'} onChange={e => {
+            reset(); setInspect(e.target.value === 'inspect');
+          }}>
+            <option value="inspect">Inspect input · no model weights needed</option>
+            <option value="model">Run experimental model</option>
+          </select>
         </div>
         <div className="form__actions">
           <button type="submit" className="button" ref={submitButton} disabled={!ready || busy}

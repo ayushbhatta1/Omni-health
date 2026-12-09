@@ -32,7 +32,8 @@ export function AnalysisResult({ result }: { result: AnalysisResponse }) {
   }
   return (
     <section className="result card" aria-labelledby="result-heading">
-      <h2 id="result-heading" tabIndex={-1} ref={heading}>Processing summary</h2>
+      <h2 id="result-heading" tabIndex={-1} ref={heading}>{result.mode === 'inspection' ? 'Input inspection' : 'Processing summary'}</h2>
+      {result.uncertainty && <p className="muted">{result.uncertainty}</p>}
       <ClinicalNotice text={result.disclaimer} />
       <h3>What the pipeline produced</h3>
       <ul className="result__list">
