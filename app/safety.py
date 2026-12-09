@@ -4,10 +4,12 @@ The red-flag check is a deliberately broad keyword screen. It runs before any
 model so that someone describing an emergency is told to get help right away,
 even when the models are missing. It is not a triage tool: it can miss
 phrasings. Input is normalised first (NFKC, curly apostrophes and quotes made
-straight, lowercase, whitespace collapsed) so "can’t breathe" and "cant breathe"
-match too. An emergency phrase directly preceded by "no", "not", "denies" or
-"denied" ("no chest pain") is skipped; any other negation still flags, which
-errs on the side of telling someone to get help. Crisis language is never
+straight, lowercase, spaces and tabs collapsed, line breaks kept) so "can’t
+breathe" and "cant breathe" match too. An emergency phrase directly preceded by
+"no", "not", "denies" or "denied" on the same line ("no chest pain") is
+skipped; any other negation still flags, which errs on the side of telling
+someone to get help. A negation on an earlier line never counts, so a
+checklist like "Fever: no" followed by "Chest pain: yes" still flags. Crisis language is never
 skipped for negation.
 """
 import re
@@ -58,17 +60,24 @@ _CRISIS = re.compile(r"""\b(
 
 _QUOTES = str.maketrans({"\u2019": "'", "\u2018": "'", "\u02bc": "'", "\uff07": "'",
                          "\u201c": '"', "\u201d": '"'})
-_NEGATED = re.compile(r"\b(no|not|denies|denied)\s$")
+_NEGATED = re.compile(r"\b(no|not|denies|denied) $")
+_SPACES = re.compile(r"[ \t]+")
 
 
 def _normalise(text: str) -> str:
+    """Lowercase and collapse spaces and tabs, keeping one line break between lines."""
     text = unicodedata.normalize("NFKC", text).translate(_QUOTES).lower()
-    return " ".join(text.split())
+    lines = (_SPACES.sub(" ", line).strip() for line in text.splitlines())
+    return "\n".join(line for line in lines if line)
 
 
 def _has_emergency(text: str) -> bool:
-    """True if an emergency phrase matches that isn't directly negated."""
-    return any(not _NEGATED.search(text[:m.start()]) for m in _EMERGENCY.finditer(text))
+    """True if an emergency phrase matches that isn't directly negated on its own line."""
+    for m in _EMERGENCY.finditer(text):
+        line_before = text[text.rfind("\n", 0, m.start()) + 1:m.start()]
+        if not _NEGATED.search(line_before):
+            return True
+    return False
 
 
 def urgent_message(text: Optional[str]) -> Optional[str]:

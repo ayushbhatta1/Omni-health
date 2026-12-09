@@ -75,3 +75,26 @@ def test_negation_only_skips_the_negated_phrase():
     assert safety.urgent_message("no chest pain but slurred speech") == safety.EMERGENCY_MESSAGE
     # Crisis language is never skipped for negation
     assert safety.CRISIS_MESSAGE in safety.urgent_message("I'm not suicidal but I want to die")
+
+
+@pytest.mark.parametrize("text", [
+    "Fever: no\nChest pain: yes",
+    "Fever: no\r\nShortness of breath: yes",
+    "Headache: no\n\nSeizure: yes",
+    "- no fever\n- chest pain",
+    "denies fever\nslurred speech since this morning",
+    "Cough: not really\nchest tightness",
+    "no\nchest pain",  # the negation is on another line
+    "Chest pain: no",  # a negation after the phrase is not trusted
+])
+def test_checklist_negation_does_not_cross_lines(text):
+    assert safety.urgent_message(text) == safety.EMERGENCY_MESSAGE
+
+
+@pytest.mark.parametrize("text", [
+    "Cough: yes\nno chest pain",
+    "Fever: yes\nPatient denies chest pain",
+    "Sore throat: mild\n  no   shortness of breath",
+])
+def test_same_line_negation_still_skips(text):
+    assert safety.urgent_message(text) is None
