@@ -104,3 +104,43 @@ def test_video_stops_after_300_sampled_frames(monkeypatch):
     assert len(result["detections"]) == 300
     assert result["frame_count"] == 300 * 30 - 29
 
+
+
+@pytest.fixture
+def audio_module():
+    pytest.importorskip("numpy")
+    pytest.importorskip("scipy")
+    pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    from app.ai_models import audio
+    return audio
+
+
+def _stereo(seconds, sr=44100):
+    import numpy as np
+    t = np.arange(int(seconds * sr)) / sr
+    left = np.sin(2 * np.pi * 440 * t)
+    return np.stack([left, -left * 0.5]).astype(np.float64), sr
+
+
+@pytest.mark.parametrize("block_torchaudio", [False, True])
+def test_audio_preprocess_mono_16k(audio_module, monkeypatch, block_torchaudio):
+    import numpy as np
+    if block_torchaudio:  # falls back to scipy.signal.resample_poly
+        monkeypatch.setitem(sys.modules, "torchaudio", None)
+        monkeypatch.setitem(sys.modules, "torchaudio.functional", None)
+    stereo, sr = _stereo(2.0)
+    audio, truncated = audio_module.preprocess_audio(stereo, sr)
+    assert audio.ndim == 1 and audio.dtype == np.float32
+    assert audio.shape[0] == 32000
+    assert not truncated
+    # mean of the two channels: amplitude 0.25 of a 440 Hz sine
+    assert np.abs(audio[1000:-1000]).max() == pytest.approx(0.25, abs=0.02)
+
+
+def test_audio_preprocess_truncates_at_60_seconds(audio_module):
+    stereo, sr = _stereo(61.0)
+    audio, truncated = audio_module.preprocess_audio(stereo, sr)
+    assert truncated
+    assert audio.shape[0] == 60 * 16000
+

@@ -4,6 +4,41 @@ import numpy as np
 from transformers import Wav2Vec2Processor, Wav2Vec2Model
 from scipy import signal
 
+TARGET_SAMPLE_RATE = 16000  # wav2vec2 was trained on 16 kHz mono
+MAX_SECONDS = 60
+
+
+def _resample(audio: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
+    """Resample 1-D audio with torchaudio, else scipy, else librosa."""
+    try:
+        import torchaudio.functional as F
+        return F.resample(torch.from_numpy(audio), orig_sr, target_sr).numpy()
+    except ImportError:
+        pass
+    try:
+        from math import gcd
+        from scipy.signal import resample_poly
+        g = gcd(orig_sr, target_sr)
+        return resample_poly(audio, target_sr // g, orig_sr // g)
+    except ImportError:
+        import librosa
+        return librosa.resample(audio, orig_sr=orig_sr, target_sr=target_sr)
+
+
+def preprocess_audio(audio: np.ndarray, sample_rate: int):
+    """Return (16 kHz mono float32 audio capped at MAX_SECONDS, truncated flag).
+
+    `audio` is (samples,) or (channels, samples)."""
+    audio = np.asarray(audio, dtype=np.float32)
+    if audio.ndim == 2:
+        audio = audio.mean(axis=0)
+    truncated = audio.shape[0] > MAX_SECONDS * sample_rate
+    audio = audio[: MAX_SECONDS * sample_rate]
+    if sample_rate != TARGET_SAMPLE_RATE:
+        audio = _resample(audio, sample_rate, TARGET_SAMPLE_RATE)
+    return np.asarray(audio[: MAX_SECONDS * TARGET_SAMPLE_RATE], dtype=np.float32), truncated
+
+
 class AudioAnalyzer:
     def __init__(self):
         self.wav2vec_processor = Wav2Vec2Processor.from_pretrained("facebook/wav2vec2-base-960h")
@@ -14,18 +49,22 @@ class AudioAnalyzer:
         Analyze audio for medical conditions
         """
         try:
-            # Load audio
-            waveform, sample_rate = torchaudio.load(audio_path)
+            # Load audio (a little past the cap, so longer files can be reported as truncated)
+            import librosa
+            waveform, sample_rate = librosa.load(audio_path, sr=None, mono=False,
+                                                 duration=MAX_SECONDS + 1)
+            audio, truncated = preprocess_audio(waveform, sample_rate)
             
             # Process audio
-            inputs = self.wav2vec_processor(waveform, sampling_rate=sample_rate, return_tensors="pt")
+            inputs = self.wav2vec_processor(audio, sampling_rate=TARGET_SAMPLE_RATE, return_tensors="pt")
             features = self.wav2vec_model(**inputs).last_hidden_state
             
             # Extract features
             analysis = {
                 "features": features.detach().numpy().tolist(),
-                "sample_rate": sample_rate,
-                "duration": waveform.shape[1] / sample_rate
+                "sample_rate": TARGET_SAMPLE_RATE,
+                "duration": audio.shape[0] / TARGET_SAMPLE_RATE,
+                "truncated": truncated,
             }
             
             return analysis
