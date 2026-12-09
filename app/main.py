@@ -218,6 +218,8 @@ def _to_response(results: dict) -> AnalysisResponse:
                 findings.append("Image features extracted.")
             if key == "audio_analysis" and isinstance(analysis.get("duration"), (int, float)):
                 findings.append(f"Recording duration: {analysis['duration']:.1f} seconds.")
+            if key == "audio_analysis" and analysis.get("truncated"):
+                findings.append("Only the first 60 seconds of the recording were analysed.")
             if key == "video_analysis" and isinstance(analysis.get("frame_count"), int):
                 findings.append(f"Video frames processed: {analysis['frame_count']}.")
 

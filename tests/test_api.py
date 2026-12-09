@@ -319,3 +319,8 @@ def test_legacy_analyze_serialises_landmark_objects(monkeypatch):
     res = client.post("/analyze", data={"text": "mild headache"})
     assert res.status_code == 200
     assert res.json()["video_analysis"]["pose_data"] == [[[0.25, 1.25, 2.25, 0.5]]]
+
+
+def test_truncated_audio_is_reported():
+    body = main._to_response({"audio_analysis": {"duration": 60.0, "truncated": True}})
+    assert "Only the first 60 seconds of the recording were analysed." in body.findings
