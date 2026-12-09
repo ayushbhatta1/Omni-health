@@ -324,3 +324,44 @@ def test_legacy_analyze_serialises_landmark_objects(monkeypatch):
 def test_truncated_audio_is_reported():
     body = main._to_response({"audio_analysis": {"duration": 60.0, "truncated": True}})
     assert "Only the first 60 seconds of the recording were analysed." in body.findings
+
+
+def _chunks(total, size=4096):
+    sent = 0
+    while sent < total:
+        yield b"x" * min(size, total - sent)
+        sent += size
+
+
+def test_chunked_upload_without_content_length_is_limited(monkeypatch):
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 1024)
+    monkeypatch.setattr(main, "MULTIPART_OVERHEAD", 1024)
+    calls = len(main.ai_orchestrator.calls)
+    boundary = "b0undary"
+    head = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\n"
+            "Content-Type: image/png\r\n\r\n").encode()
+
+    def body():
+        yield head
+        yield from _chunks(50_000)
+        yield f"\r\n--{boundary}--\r\n".encode()
+    res = client.post("/analyze/image", content=body(),
+                      headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    assert res.status_code == 413
+    assert res.json()["detail"].startswith("Request is over")
+    assert res.headers["cache-control"] == "no-store"
+    assert len(main.ai_orchestrator.calls) == calls
+
+
+def test_chunked_json_over_limit_is_refused(monkeypatch):
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 100)
+    monkeypatch.setattr(main, "MULTIPART_OVERHEAD", 0)
+    res = client.post("/analyze/text", content=(c for c in [b'{"text": "', b"a" * 500, b'"}']),
+                      headers={"Content-Type": "application/json"})
+    assert res.status_code == 413
+
+
+def test_small_chunked_request_still_works():
+    res = client.post("/analyze/text", content=(c for c in [b'{"text": ', b'"mild headache"}']),
+                      headers={"Content-Type": "application/json"})
+    assert res.status_code == 200
