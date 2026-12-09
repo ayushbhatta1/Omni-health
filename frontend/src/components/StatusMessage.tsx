@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { forwardRef, type ReactNode } from 'react';
 import type { ApiError } from '../services/api';
 
 type Props = { title: string; children?: ReactNode; tone?: 'info' | 'error' | 'notice'; action?: ReactNode };
@@ -14,14 +14,15 @@ export function StatusMessage({ title, children, tone = 'info', action }: Props)
   );
 }
 
-export function Loading({ label }: { label: string }) {
+// tabIndex -1 so the page can move focus here when a retry starts
+export const Loading = forwardRef<HTMLDivElement, { label: string }>(function Loading({ label }, ref) {
   return (
-    <div className="loading" role="status">
+    <div className="loading" role="status" tabIndex={-1} ref={ref}>
       <span className="spinner" aria-hidden="true" />
       <span>{label}</span>
     </div>
   );
-}
+});
 
 const titles: Record<ApiError['kind'], string> = {
   offline: 'You are offline',

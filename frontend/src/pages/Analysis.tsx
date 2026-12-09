@@ -28,17 +28,28 @@ function Intake({ mode }: { mode: Mode }) {
   const [apiError, setApiError] = useState<ApiError | null>(null);
   const [result, setResult] = useState<AnalysisResponse | null>(null);
   const controller = useRef<AbortController | null>(null);
-  const overLimit = mode === 'text' && text.length > MAX_CHARS;
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const loading = useRef<HTMLDivElement>(null);
+  // Where focus goes once the next state renders: Cancel and Try again remove the pressed button
+  const [focusTo, setFocusTo] = useState<'submit' | 'loading' | null>(null);
+  const chars = [...text.trim()].length; // code points of trimmed text, as the server counts
+  const overLimit = mode === 'text' && chars > MAX_CHARS;
   const ready = mode === 'text' ? Boolean(text.trim()) && !overLimit : Boolean(file);
 
   // Stop an in-flight request when the user leaves the page or switches input type
   useEffect(() => () => controller.current?.abort(), []);
 
+  useEffect(() => {
+    const target = focusTo === 'submit' && !busy ? submitButton.current
+      : focusTo === 'loading' && busy ? loading.current : null;
+    if (target) { target.focus(); setFocusTo(null); }
+  }, [focusTo, busy]);
+
   function reset() {
     setResult(null); setApiError(null); setFieldError(''); setCancelled(false);
   }
 
-  async function submit(event?: FormEvent) {
+  async function submit(event?: FormEvent, focusLoading = false) {
     event?.preventDefault();
     if (busy || !ready) return;
     reset();
@@ -49,6 +60,7 @@ function Intake({ mode }: { mode: Mode }) {
     const abort = new AbortController();
     controller.current = abort;
     setBusy(true);
+    if (focusLoading) setFocusTo('loading');
     try {
       const response = mode === 'text'
         ? await analyzeText(text.trim(), abort.signal)
@@ -68,10 +80,11 @@ function Intake({ mode }: { mode: Mode }) {
   function cancel() {
     controller.current?.abort();
     setCancelled(true);
+    setFocusTo('submit');
   }
 
   const help = mode === 'text'
-    ? `${text.length} / ${MAX_CHARS} characters` + (overLimit ? ` (${text.length - MAX_CHARS} over the limit)` : '')
+    ? `${chars} / ${MAX_CHARS} characters` + (overLimit ? ` (${chars - MAX_CHARS} over the limit)` : '')
     : `${media[mode].formats}, up to 10 MiB`;
   const hint = mode === 'text'
     ? (overLimit ? `Shorten the description to ${MAX_CHARS} characters or fewer to analyze it.` : 'Enter a description to analyze it.')
@@ -105,7 +118,7 @@ function Intake({ mode }: { mode: Mode }) {
           {fieldError && <p id={`${id}-error`} className="field__error" role="alert">{fieldError}</p>}
         </div>
         <div className="form__actions">
-          <button type="submit" className="button" disabled={!ready || busy}
+          <button type="submit" className="button" ref={submitButton} disabled={!ready || busy}
             aria-describedby={!ready && !busy ? `${id}-hint` : undefined}>
             {busy ? 'Processing sample…' : 'Analyze sample'}
           </button>
@@ -114,9 +127,9 @@ function Intake({ mode }: { mode: Mode }) {
         {!ready && !busy && <p id={`${id}-hint`} className="field__help">{hint}</p>}
       </form>
       <div className="results-region" aria-live={result?.urgent ? undefined : 'polite'}>
-        {busy && <Loading label="Processing sample. Large models can take a while on first use." />}
+        {busy && <Loading ref={loading} label="Processing sample. Large models can take a while on first use." />}
         {cancelled && !busy && <StatusMessage title="Analysis cancelled"><p>Nothing was shown. You can analyze again.</p></StatusMessage>}
-        {apiError && <ApiErrorMessage error={apiError} onRetry={() => void submit()} />}
+        {apiError && <ApiErrorMessage error={apiError} onRetry={() => void submit(undefined, true)} />}
         {result && <AnalysisResult result={result} />}
       </div>
     </>
