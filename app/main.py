@@ -94,13 +94,29 @@ DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
 ai_orchestrator = AIOrchestrator()
 
 # Models run in worker threads so the event loop (and /health) stays responsive;
-# at most two inferences run at once to bound CPU and memory.
+# at most two inferences run at once to bound CPU and memory, and at most
+# MAX_WAITING more wait for a slot. Beyond that, requests get a 503 at once
+# instead of piling up (each waiting upload holds a temp file).
 _inference_slots = asyncio.Semaphore(2)
+MAX_WAITING = 4
+_waiting = 0
 
 
 async def _infer(**inputs) -> dict:
-    async with _inference_slots:
+    global _waiting
+    if _inference_slots.locked() and _waiting >= MAX_WAITING:
+        raise HTTPException(status_code=503, detail="The server is busy. Try again in a few seconds.",
+                            headers={"Retry-After": "5"})
+    # Only the event loop thread touches _waiting, and there is no await between check and increment
+    _waiting += 1
+    try:
+        await _inference_slots.acquire()
+    finally:
+        _waiting -= 1
+    try:
         return await run_in_threadpool(ai_orchestrator.analyze_input, **inputs)
+    finally:
+        _inference_slots.release()
 
 
 NO_ANALYSIS_FINDING = "Automated analysis isn't available for this input yet."
@@ -187,7 +203,10 @@ def _error(status: int, message: str) -> JSONResponse:
 @app.exception_handler(StarletteHTTPException)
 async def http_error(request: Request, exc: StarletteHTTPException):
     detail = exc.detail if isinstance(exc.detail, str) else "Request failed"
-    return _error(exc.status_code, detail)
+    response = _error(exc.status_code, detail)
+    if exc.headers:  # e.g. Retry-After on a busy 503
+        response.headers.update(exc.headers)
+    return response
 
 
 @app.exception_handler(RequestValidationError)
@@ -353,6 +372,7 @@ async def analyze_image(file: UploadFile = File(...)):
     """Analyze a single image file."""
     content = await _read_upload(file, "image")
     path = _save_upload(file, content)
+    del content  # don't hold the upload in memory while waiting for a slot
     try:
         results = await _infer(image_path=path)
         return _to_response(results)
@@ -365,6 +385,7 @@ async def analyze_audio(file: UploadFile = File(...)):
     """Analyze a single audio file."""
     content = await _read_upload(file, "audio")
     path = _save_upload(file, content)
+    del content  # don't hold the upload in memory while waiting for a slot
     try:
         results = await _infer(audio_path=path)
         return _to_response(results)
@@ -377,6 +398,7 @@ async def analyze_video(file: UploadFile = File(...)):
     """Analyze a single video file."""
     content = await _read_upload(file, "video")
     path = _save_upload(file, content)
+    del content  # don't hold the upload in memory while waiting for a slot
     try:
         results = await _infer(video_path=path)
         return _to_response(results)
