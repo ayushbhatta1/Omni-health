@@ -414,6 +414,48 @@ def test_inference_runs_off_the_event_loop_two_at_a_time(monkeypatch):
     assert state["peak"] == 2
 
 
+def test_busy_server_returns_503_with_retry_after(monkeypatch):
+    import asyncio
+    import threading
+    import httpx
+
+    release = threading.Event()
+    lock = threading.Lock()
+    state = {"running": 0, "calls": 0}
+
+    def slow(**kwargs):
+        with lock:
+            state["running"] += 1
+            state["calls"] += 1
+        release.wait(5)
+        with lock:
+            state["running"] -= 1
+        return {"recommendations": []}
+    monkeypatch.setattr(main.ai_orchestrator, "analyze_input", slow)
+    monkeypatch.setattr(main, "_inference_slots", asyncio.Semaphore(2))
+
+    async def scenario():
+        transport = httpx.ASGITransport(app=main.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
+            jobs = [asyncio.create_task(ac.post("/analyze/text", json={"text": "mild headache"}))
+                    for _ in range(2 + main.MAX_WAITING)]
+            for _ in range(200):
+                if state["running"] == 2 and main._waiting == main.MAX_WAITING:
+                    break
+                await asyncio.sleep(0.01)
+            busy = await ac.post("/analyze/image", files={"file": ("a.png", PNG, "image/png")})
+            release.set()
+            return busy, await asyncio.gather(*jobs)
+
+    busy, responses = asyncio.run(scenario())
+    assert busy.status_code == 503
+    assert busy.headers["retry-after"] == "5"
+    assert busy.json() == {"detail": "The server is busy. Try again in a few seconds."}
+    assert [r.status_code for r in responses] == [200] * (2 + main.MAX_WAITING)
+    assert state["calls"] == 2 + main.MAX_WAITING
+    assert main._waiting == 0
+
+
 def test_undecodable_input_is_422_with_safe_message(monkeypatch):
     from app.ai_models.errors import InputDecodeError
 
