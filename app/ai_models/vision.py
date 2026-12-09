@@ -5,13 +5,14 @@ import numpy as np
 from transformers import CLIPProcessor, CLIPModel
 from ultralytics import YOLO
 
+from . import YOLO_WEIGHTS
 from .errors import InputDecodeError
 
 class VisionAnalyzer:
     def __init__(self):
         self.clip_model = CLIPModel.from_pretrained("openai/clip-vit-base-patch32")
         self.clip_processor = CLIPProcessor.from_pretrained("openai/clip-vit-base-patch32")
-        self.yolo_model = YOLO('yolov8n.pt')
+        self.yolo_model = YOLO(str(YOLO_WEIGHTS))
         
     def analyze_image(self, image_path):
         """

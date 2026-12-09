@@ -2,6 +2,7 @@ import cv2
 import mediapipe as mp
 from ultralytics import YOLO
 
+from . import YOLO_WEIGHTS
 from .errors import InputDecodeError
 
 SAMPLE_EVERY = 30  # run YOLO on every 30th frame
@@ -14,7 +15,7 @@ class VideoAnalyzer:
         self.mp_face = mp.solutions.face_mesh
         self.pose = self.mp_pose.Pose()
         self.face = self.mp_face.FaceMesh()
-        self.yolo_model = YOLO('yolov8n.pt')
+        self.yolo_model = YOLO(str(YOLO_WEIGHTS))
         
     def analyze_video(self, video_path):
         """
