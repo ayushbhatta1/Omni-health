@@ -1,12 +1,13 @@
 # Full runtime: web stack + ML extras. Needs Python 3.10-3.12: numpy 1.26.2,
-# scipy 1.11.4 and mediapipe 0.10.9 have no wheels for Python 3.13.
+# scipy 1.11.4 and mediapipe 0.10.21 have no wheels for Python 3.13.
 # The API and tests alone only need requirements-web.txt / requirements-test.txt.
 -r requirements-web.txt
 transformers>=4.38,<5
 Pillow==11.2.1
 numpy==1.26.2
 opencv-python==4.8.1.78
-ultralytics==8.0.196
+# 8.3.x loads weights correctly on torch>=2.6 (weights_only defaults to True)
+ultralytics==8.3.253
 scipy==1.11.4
 python-dotenv==1.0.0
 mediapipe==0.10.21

@@ -36,7 +36,7 @@ Without the ML extras every analysis endpoint returns 503, except red-flag text,
 
 ### ML extras
 
-`requirements.txt` adds Transformers, PyTorch, Ultralytics, MediaPipe, OpenCV and librosa. Its pins (numpy 1.26.2, scipy 1.11.4, mediapipe 0.10.9) need **Python 3.10 to 3.12**; they do not install on 3.13. They need several GB of disk.
+`requirements.txt` adds Transformers, PyTorch, Ultralytics, MediaPipe, OpenCV and librosa. Its pins (numpy 1.26.2, scipy 1.11.4, mediapipe 0.10.21) need **Python 3.10 to 3.12**; they do not install on 3.13. They need several GB of disk.
 
 ```bash
 python3.12 -m venv .venv-ml
