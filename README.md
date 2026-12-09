@@ -7,7 +7,6 @@ A local research prototype for exploring how text, images, audio and video pass 
 - **Frontend** (`frontend/`): React, TypeScript and Vite with plain CSS (no UI kit). Home, Analysis (four input modes) and History pages; Analysis and History are lazy-loaded. Colour tokens live in `src/styles/tokens.css`, with light and dark themes. `src/services/api.ts` is the only code that talks to the API.
 - **API** (`app/main.py`): FastAPI. Validates input (size limits, per-modality upload allow-lists), runs the red-flag guard in `app/safety.py`, calls the orchestrator, and turns raw output into a compact summary with a `disclaimer`. It also sets CORS, security headers, `Cache-Control: no-store` on analysis routes, and one JSON error shape (`{"detail": "..."}`).
 - **Models** (`app/ai_models/`): `AIOrchestrator` imports each analyzer on first use, so the API starts without torch. Text uses Bio_ClinicalBERT with an untrained classification head, images CLIP and YOLOv8n, audio wav2vec2, video MediaPipe and YOLOv8n. If a modality's packages or weights are missing, that endpoint returns 503 with a clear message. The diagnosis, confidence and recommendation steps are empty placeholders.
-- `app/services/` holds older, unused analysis services that are not wired into the API.
 
 | Endpoint | Input or response |
 | --- | --- |
