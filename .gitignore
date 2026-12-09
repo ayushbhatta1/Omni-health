@@ -102,4 +102,7 @@ yolov8n.pt
 
 # Temporary files
 *.tmp
-*.temp 
+*.temp
+.env.*
+!.env.example
+.venv/
