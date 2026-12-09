@@ -34,11 +34,13 @@ fake_module.AIOrchestrator = FakeOrchestrator
 sys.modules["app.ai_models.orchestrator"] = fake_module
 
 from fastapi.testclient import TestClient  # noqa: E402
+
 from app import main  # noqa: E402
 
 client = TestClient(main.app)
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8  # just the signature; the fake orchestrator never decodes it
+# Just the signature; the fake orchestrator never decodes it
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8
 WAV = b"RIFF\x24\x00\x00\x00WAVEfmt "
 
 
@@ -109,7 +111,8 @@ def test_model_errors_omit_private_details(path, monkeypatch):
     def fake_result(**kwargs):
         return {"text_analysis": {"error": "private sample detail"}}
     monkeypatch.setattr(main.ai_orchestrator, "analyze_input", fake_result)
-    payload = {"json": {"text": "sample"}} if path.endswith("text") else {"data": {"text": "sample"}}
+    body = {"text": "sample"}
+    payload = {"json": body} if path.endswith("text") else {"data": body}
     response = client.post(path, **payload)
     assert response.status_code == 422
     assert "private sample detail" not in response.text
@@ -118,7 +121,8 @@ def test_model_errors_omit_private_details(path, monkeypatch):
 
 def test_success_and_history_prevent_caching():
     assert client.get("/history").headers["cache-control"] == "no-store"
-    assert client.post("/analyze/text", json={"text": "sample"}).headers["cache-control"] == "no-store"
+    res = client.post("/analyze/text", json={"text": "sample"})
+    assert res.headers["cache-control"] == "no-store"
 
 
 def test_result_summary_keeps_feature_vectors_and_landmarks_out_of_ui():
@@ -129,7 +133,9 @@ def test_result_summary_keeps_feature_vectors_and_landmarks_out_of_ui():
     }
     body = main._to_response(results)
     assert body.findings == [
-        "Image features extracted.", "Recording duration: 1.2 seconds.", "Video frames processed: 3.",
+        "Image features extracted.",
+        "Recording duration: 1.2 seconds.",
+        "Video frames processed: 3.",
     ]
 
 
@@ -231,6 +237,7 @@ def test_model_missing_returns_503(monkeypatch):
 def test_real_orchestrator_reports_missing_ml_packages(monkeypatch):
     """The real orchestrator must import without torch and raise ModelUnavailableError lazily."""
     import importlib.util
+
     from app.ai_models.errors import ModelUnavailableError
 
     for name in ("torch", "transformers", "cv2", "mediapipe", "ultralytics", "torchaudio"):
@@ -238,7 +245,8 @@ def test_real_orchestrator_reports_missing_ml_packages(monkeypatch):
     for name in ("text", "vision", "audio", "video"):
         monkeypatch.delitem(sys.modules, "app.ai_models." + name, raising=False)
     spec = importlib.util.spec_from_file_location(
-        "app.ai_models._real_orchestrator", os.path.join(ROOT, "app", "ai_models", "orchestrator.py"))
+        "app.ai_models._real_orchestrator",
+        os.path.join(ROOT, "app", "ai_models", "orchestrator.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     orchestrator = module.AIOrchestrator()  # no model loaded at construction
@@ -375,6 +383,7 @@ def test_inference_runs_off_the_event_loop_two_at_a_time(monkeypatch):
     import asyncio
     import threading
     import time
+
     import httpx
 
     release = threading.Event()
@@ -417,6 +426,7 @@ def test_inference_runs_off_the_event_loop_two_at_a_time(monkeypatch):
 def test_busy_server_returns_503_with_retry_after(monkeypatch):
     import asyncio
     import threading
+
     import httpx
 
     release = threading.Event()
@@ -481,7 +491,8 @@ def test_unexpected_analyzer_failure_is_500_not_422(monkeypatch, caplog):
 def _real_orchestrator(monkeypatch):
     import importlib.util
     spec = importlib.util.spec_from_file_location(
-        "app.ai_models._real_orchestrator2", os.path.join(ROOT, "app", "ai_models", "orchestrator.py"))
+        "app.ai_models._real_orchestrator2",
+        os.path.join(ROOT, "app", "ai_models", "orchestrator.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.AIOrchestrator()

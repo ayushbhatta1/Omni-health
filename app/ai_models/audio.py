@@ -1,8 +1,8 @@
+import numpy as np
 import torch
 import torchaudio
-import numpy as np
-from transformers import Wav2Vec2Processor, Wav2Vec2Model
-from scipy import signal
+from scipy import signal  # noqa: F401  (a missing scipy makes audio unavailable at load)
+from transformers import Wav2Vec2Model, Wav2Vec2Processor
 
 from .errors import InputDecodeError
 
@@ -22,6 +22,7 @@ def _resample(audio: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
         pass
     try:
         from math import gcd
+
         from scipy.signal import resample_poly
         g = gcd(orig_sr, target_sr)
         return resample_poly(audio, target_sr // g, orig_sr // g)
@@ -76,7 +77,8 @@ def decode_audio(audio_path):
     from audioread.exceptions import DecodeError
     check_audio_header(audio_path)
     try:
-        waveform, sample_rate = librosa.load(audio_path, sr=None, mono=False, duration=MAX_SECONDS + 1)
+        waveform, sample_rate = librosa.load(audio_path, sr=None, mono=False,
+                                             duration=MAX_SECONDS + 1)
     except (RuntimeError, ValueError, EOFError, OSError, DecodeError) as exc:
         raise InputDecodeError("audio") from exc
     if waveform.size == 0:
@@ -88,7 +90,7 @@ class AudioAnalyzer:
     def __init__(self):
         self.wav2vec_processor = Wav2Vec2Processor.from_pretrained("facebook/wav2vec2-base-960h")
         self.wav2vec_model = Wav2Vec2Model.from_pretrained("facebook/wav2vec2-base-960h")
-        
+
     def analyze_audio(self, audio_path):
         """
         Analyze audio for medical conditions
@@ -96,11 +98,12 @@ class AudioAnalyzer:
         # Load audio (a little past the cap, so longer files can be reported as truncated)
         waveform, sample_rate = decode_audio(audio_path)
         audio, truncated = preprocess_audio(waveform, sample_rate)
-        
+
         # Process audio
-        inputs = self.wav2vec_processor(audio, sampling_rate=TARGET_SAMPLE_RATE, return_tensors="pt")
+        inputs = self.wav2vec_processor(audio, sampling_rate=TARGET_SAMPLE_RATE,
+                                        return_tensors="pt")
         features = self.wav2vec_model(**inputs).last_hidden_state
-        
+
         # Extract features
         analysis = {
             "features": features.detach().numpy().tolist(),
@@ -108,7 +111,7 @@ class AudioAnalyzer:
             "duration": audio.shape[0] / TARGET_SAMPLE_RATE,
             "truncated": truncated,
         }
-        
+
         return analysis
 
     def analyze_breathing(self, audio_path):
@@ -121,7 +124,7 @@ class AudioAnalyzer:
             return {"status": "success", "patterns": []}
         except Exception as e:
             return {"error": str(e)}
-            
+
     def analyze_speech(self, audio_path):
         """
         Analyze speech patterns for neurological conditions
@@ -132,7 +135,7 @@ class AudioAnalyzer:
             return {"status": "success", "patterns": []}
         except Exception as e:
             return {"error": str(e)}
-            
+
     def detect_cough(self, audio_path):
         """
         Detect and analyze cough patterns
@@ -142,4 +145,4 @@ class AudioAnalyzer:
             # Add cough detection and analysis logic
             return {"status": "success", "cough_patterns": []}
         except Exception as e:
-            return {"error": str(e)} 
+            return {"error": str(e)}

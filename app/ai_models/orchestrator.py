@@ -1,8 +1,7 @@
-from typing import Dict, List, Union
-from functools import cached_property
 import importlib
 import logging
 import threading
+from functools import cached_property
 
 from .errors import ModelUnavailableError
 
@@ -29,8 +28,8 @@ class AIOrchestrator:
 
     def __init__(self):
         # One lock per analyzer, so concurrent first requests load each model once
-        self._load_locks = {name: threading.Lock() for name in
-                            ("vision_analyzer", "audio_analyzer", "video_analyzer", "text_analyzer")}
+        names = ("vision_analyzer", "audio_analyzer", "video_analyzer", "text_analyzer")
+        self._load_locks = {name: threading.Lock() for name in names}
 
     def _load_once(self, attr: str, modality: str, module: str, cls: str):
         with self._load_locks[attr]:
@@ -54,11 +53,11 @@ class AIOrchestrator:
     def text_analyzer(self):
         return self._load_once("text_analyzer", "text", ".text", "TextAnalyzer")
 
-    def analyze_input(self, 
+    def analyze_input(self,
                      text: str = None,
                      image_path: str = None,
                      audio_path: str = None,
-                     video_path: str = None) -> Dict:
+                     video_path: str = None) -> dict:
         """
         Analyze all provided inputs and generate a comprehensive medical assessment.
 
@@ -74,66 +73,66 @@ class AIOrchestrator:
             "confidence_scores": {},
             "recommendations": []
         }
-        
+
         # Analyze text if provided
         if text:
             text_results = self.text_analyzer.analyze_symptoms(text)
             results["text_analysis"] = text_results
-            
+
         # Analyze image if provided
         if image_path:
             vision_results = self.vision_analyzer.analyze_image(image_path)
             results["vision_analysis"] = vision_results
-            
+
         # Analyze audio if provided
         if audio_path:
             audio_results = self.audio_analyzer.analyze_audio(audio_path)
             results["audio_analysis"] = audio_results
-            
+
         # Analyze video if provided
         if video_path:
             video_results = self.video_analyzer.analyze_video(video_path)
             results["video_analysis"] = video_results
-            
+
         # Generate differential diagnosis
         results["differential_diagnosis"] = self._generate_differential_diagnosis(results)
-        
+
         # Calculate confidence scores
         results["confidence_scores"] = self._calculate_confidence_scores(results)
-        
+
         # Generate recommendations
         results["recommendations"] = self._generate_recommendations(results)
-        
+
         return results
 
-    def _generate_differential_diagnosis(self, results: Dict) -> List[Dict]:
+    def _generate_differential_diagnosis(self, results: dict) -> list[dict]:
         """
         Generate differential diagnosis based on all available data
         """
         diagnoses = []
         # Add logic to combine all analyses and generate differential diagnosis
         return diagnoses
-        
-    def _calculate_confidence_scores(self, results: Dict) -> Dict:
+
+    def _calculate_confidence_scores(self, results: dict) -> dict:
         """
         Calculate confidence scores for each potential diagnosis
         """
         confidence_scores = {}
         # Add logic to calculate confidence scores
         return confidence_scores
-        
-    def _generate_recommendations(self, results: Dict) -> List[str]:
+
+    def _generate_recommendations(self, results: dict) -> list[str]:
         """
         Generate medical recommendations based on analysis
         """
         recommendations = []
         # Add logic to generate recommendations
         return recommendations
-        
-    def get_follow_up_questions(self, results: Dict) -> List[str]:
+
+    def get_follow_up_questions(self, results: dict) -> list[str]:
         """
         Generate relevant follow-up questions based on analysis
         """
         questions = []
         # Add logic to generate follow-up questions
-        return questions 
+        return questions

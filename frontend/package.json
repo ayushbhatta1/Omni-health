@@ -8,6 +8,7 @@
     "build": "vite build",
     "check:contrast": "node scripts/check-contrast.mjs",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.app.json",
+    "lint": "eslint . --max-warnings 0",
     "dev": "vite",
     "preview": "vite preview"
   },
