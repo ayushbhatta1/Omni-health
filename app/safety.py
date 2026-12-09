@@ -39,24 +39,33 @@ _EMERGENCY = re.compile(r"""\b(
     (difficulty|trouble|struggling|hard)\s+(to\s+)?breath(e|ing) |
     (can'?t|cannot|can\s+not|couldn'?t|could\s+not)\s+breathe? |
     short(ness)?\s+of\s+breath | not\s+breathing | gasping |
+    (isn'?t|is\s+not|stopped|no\s+longer)\s+breathing | unable\s+to\s+breathe? |
     face\s+(is\s+)?droop(ing|y|s)? | drooping\s+face | slurr(ed|ing)\s+(speech|words) |
-    stroke | sudden\s+(numbness|weakness) |
+    (having|had|has|signs\s+of|symptoms\s+of)\s+(a\s+)?stroke | stroke\s+(symptoms|signs) |
+    (is\s+(this|it|that)|could\s+be|might\s+be|may\s+be)\s+a\s+stroke |
+    sudden\s+(numbness|weakness) |
     seizures? | seizing | having\s+a\s+seizure |
     (severe|heavy|uncontrolled|profuse)\s+bleeding | bleeding\s+(heavily|badly|a\s+lot) |
     (won'?t|will\s+not|doesn'?t|does\s+not)\s+stop\s+bleeding |
     bleeding\s+(that\s+)?(won'?t|will\s+not)\s+stop |
     unconscious | unresponsive | passed\s+out | lost\s+consciousness |
     (won'?t|will\s+not)\s+wake\s+up | not\s+waking(\s+up)? |
+    (can'?t|cannot|can\s+not|couldn'?t|could\s+not)\s+wake\s+(?!up\b|myself\b)\w+ |
     anaphyla\w* | throat\s+(is\s+)?(closing|swelling|swollen) | swollen\s+(throat|tongue) |
     tongue\s+(is\s+)?swelling | severe\s+allergic\s+reaction | overdos\w* |
     (can'?t|cannot|can\s+not|couldn'?t|could\s+not)\s+feel\s+my\s+\w+ |
     \w+\s+(went|is|feels|felt|has\s+gone|going)\s+numb |
     (cough(ed|ing|s)?|vomit(ed|ing|s)?|throw(ing|s)?\s+up|threw\s+up|spit(ting)?\s+up)
         \s+(up\s+)?blood |
-    faint(ed|ing) | collaps(ed|ing|es) | chok(ing|ed|es) |
+    faint(ed|ing) | choking(?!\s+up\b) |
+    (he|she|they|i|we|someone|somebody|mom|mum|dad|mother|father|son|daughter|wife|husband|
+        partner|baby|child|kid|friend|brother|sister|grandma|grandpa|grandmother|grandfather|
+        patient|man|woman)\s+(has\s+|have\s+|had\s+|just\s+|suddenly\s+)?collaps(ed|es|ing) |
+    (has|have|just)\s+collapsed | collapsed\s+and |
     (hard|difficult)\s+time\s+breathing |
     (can'?t|cannot|can\s+not|couldn'?t|could\s+not)\s+catch\s+(my|his|her|their)\s+breath |
-    tight\s+chest | tightness\s+in\s+(my|the|his|her|their)\s+chest |
+    tight\s+chest | pressure\s+in\s+(my|the|his|her|their)\s+chest |
+    tightness\s+in\s+(my|the|his|her|their)\s+chest |
     chest\s+(feels|is)\s+(so\s+|very\s+|really\s+)?tight |
     (lips|face|skin)\s+(is\s+|are\s+)?(turning|turned|going)\s+blue |
     worst\s+headache | took\s+too\s+many\s+(pills|tablets) |
@@ -65,8 +74,10 @@ _EMERGENCY = re.compile(r"""\b(
 
 _CRISIS = re.compile(r"""\b(
     suicid\w* | kill(ing)?\s+myself | end(ing)?\s+my\s+(own\s+)?life | take\s+my\s+(own\s+)?life |
-    want\s+to\s+die | better\s+off\s+dead | self[\s-]?harm\w* | hurt(ing)?\s+myself |
-    harm(ing)?\s+myself | cut(ting)?\s+myself |
+    want\s+to\s+die | better\s+off\s+dead | self[\s-]?harm\w* | harm(ing)?\s+myself |
+    (wants?|wanting|going|gonna|thinking\s+about|keep|urges?|plan|planning)(\s+to)?\s+
+        (hurt(ing)?|cut(ting)?|harm(ing)?)\s+myself |
+    wish\s+i\s+(was|were)\s+dead | hang(ing)?\s+myself |
     (don'?t|do\s+not|no\s+longer)\s+want\s+to\s+(live|be\s+alive) |
     end\s+it\s+all | no\s+reason\s+to\s+live
 )\b""", re.VERBOSE)
