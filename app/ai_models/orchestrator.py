@@ -1,5 +1,17 @@
 from typing import Dict, List, Union
 from functools import cached_property
+import importlib
+
+from .errors import ModelUnavailableError
+
+
+def _load(modality: str, module: str, cls: str):
+    """Import an analyzer on first use. Missing packages or weights mean the
+    modality is unavailable on this machine, not that the input was bad."""
+    try:
+        return getattr(importlib.import_module(module, __package__), cls)()
+    except (ImportError, OSError) as exc:
+        raise ModelUnavailableError(modality) from exc
 
 
 class AIOrchestrator:
@@ -7,23 +19,19 @@ class AIOrchestrator:
 
     @cached_property
     def vision_analyzer(self):
-        from .vision import VisionAnalyzer
-        return VisionAnalyzer()
+        return _load("image", ".vision", "VisionAnalyzer")
 
     @cached_property
     def audio_analyzer(self):
-        from .audio import AudioAnalyzer
-        return AudioAnalyzer()
+        return _load("audio", ".audio", "AudioAnalyzer")
 
     @cached_property
     def video_analyzer(self):
-        from .video import VideoAnalyzer
-        return VideoAnalyzer()
+        return _load("video", ".video", "VideoAnalyzer")
 
     @cached_property
     def text_analyzer(self):
-        from .text import TextAnalyzer
-        return TextAnalyzer()
+        return _load("text", ".text", "TextAnalyzer")
 
     def analyze_input(self, 
                      text: str = None,
@@ -74,7 +82,9 @@ class AIOrchestrator:
             results["recommendations"] = self._generate_recommendations(results)
             
             return results
-            
+
+        except ModelUnavailableError:
+            raise
         except Exception as e:
             return {"error": str(e)}
             
