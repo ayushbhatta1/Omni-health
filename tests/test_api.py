@@ -365,3 +365,46 @@ def test_small_chunked_request_still_works():
     res = client.post("/analyze/text", content=(c for c in [b'{"text": ', b'"mild headache"}']),
                       headers={"Content-Type": "application/json"})
     assert res.status_code == 200
+
+
+def test_inference_runs_off_the_event_loop_two_at_a_time(monkeypatch):
+    import asyncio
+    import threading
+    import time
+    import httpx
+
+    release = threading.Event()
+    lock = threading.Lock()
+    state = {"running": 0, "peak": 0}
+
+    def slow(**kwargs):
+        with lock:
+            state["running"] += 1
+            state["peak"] = max(state["peak"], state["running"])
+        release.wait(5)
+        with lock:
+            state["running"] -= 1
+        return {"recommendations": []}
+    monkeypatch.setattr(main.ai_orchestrator, "analyze_input", slow)
+
+    async def scenario():
+        transport = httpx.ASGITransport(app=main.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
+            jobs = [asyncio.create_task(ac.post("/analyze/text", json={"text": "mild headache"}))
+                    for _ in range(4)]
+            for _ in range(200):
+                if state["running"] == 2:
+                    break
+                await asyncio.sleep(0.01)
+            started = time.monotonic()
+            health = await ac.get("/health")
+            health_time = time.monotonic() - started
+            await asyncio.sleep(0.1)
+            assert state["running"] == 2  # the other two wait for a slot
+            release.set()
+            return health, health_time, await asyncio.gather(*jobs)
+
+    health, health_time, responses = asyncio.run(scenario())
+    assert health.status_code == 200 and health_time < 1
+    assert [r.status_code for r in responses] == [200] * 4
+    assert state["peak"] == 2
