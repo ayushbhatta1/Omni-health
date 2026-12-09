@@ -16,9 +16,9 @@ Set `VITE_API_URL` in `.env.local` to point at another API (default `http://loca
 ```
 src/
   components/   Navigation, result view, shared status states
-  pages/        Home, Analysis (lazy), History (lazy)
+  pages/        Home, Analysis (lazy)
   services/     api.ts, the only code that calls the API
-  hooks/        useOnline
+  hooks/        useOnline, usePageHeading
   styles/       tokens.css (colours, both themes) and app.css
   theme.ts      light/dark theme, saved in localStorage
 scripts/

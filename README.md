@@ -4,7 +4,7 @@ A local research prototype for exploring how text, images, audio and video pass 
 
 ## Architecture
 
-- **Frontend** (`frontend/`): React, TypeScript and Vite with plain CSS (no UI kit). Home, Analysis (four input modes) and History pages; Analysis and History are lazy-loaded. Colour tokens live in `src/styles/tokens.css`, with light and dark themes. `src/services/api.ts` is the only code that talks to the API.
+- **Frontend** (`frontend/`): React, TypeScript and Vite with plain CSS (no UI kit). Home and Analysis (four input modes) pages; Analysis is lazy-loaded. Colour tokens live in `src/styles/tokens.css`, with light and dark themes. `src/services/api.ts` is the only code that talks to the API.
 - **API** (`app/main.py`): FastAPI. Validates input (size limits, per-modality upload allow-lists), runs the red-flag guard in `app/safety.py`, calls the orchestrator, and turns raw output into a compact summary with a `disclaimer`. It also sets CORS, security headers, `Cache-Control: no-store` on analysis routes, and one JSON error shape (`{"detail": "..."}`).
 - **Models** (`app/ai_models/`): `AIOrchestrator` imports each analyzer on first use, so the API starts without torch. Text uses Bio_ClinicalBERT with an untrained classification head, images CLIP and YOLOv8n, audio wav2vec2, video MediaPipe and YOLOv8n. If a modality's packages or weights are missing, that endpoint returns 503 with a clear message. The diagnosis, confidence and recommendation steps are empty placeholders.
 
@@ -14,7 +14,6 @@ A local research prototype for exploring how text, images, audio and video pass 
 | POST /analyze/image, /analyze/audio, /analyze/video | Multipart file named `file`. Image: PNG, JPEG, GIF. Audio: MP3, WAV, OGG, M4A. Video: MP4, MOV, AVI, WebM. Returns a compact summary |
 | POST /analyze | Multipart text, image, audio or video. Returns raw research output, potentially including embeddings and detection boxes (never raw body or face landmarks; video returns only counts) |
 | GET /health | Process health |
-| GET /history | Empty list. There is no record store |
 
 Errors: 400 empty input, 413 too large, 415 unsupported file type or content that does not match it, 422 invalid request or input the analyzer could not process, 503 model not installed, 500 internal error (generic message only).
 
@@ -97,7 +96,7 @@ The mobile browser smoke check covers all four input modes using a built fronten
 ## Privacy
 
 - Text is processed in memory. Uploaded files are checked against a per-modality type allow-list and size limit (`MAX_UPLOAD_MB`, default 10), written to a temporary file with a random name, and deleted in a `finally` block when processing ends, including on errors.
-- The API has no database, accounts or history store. `/history` always returns an empty list.
+- The API has no database, accounts or history store.
 - The API does not log request bodies, file contents, symptoms or results. Unhandled errors log only the exception type, method and path, and clients get a generic message. Uvicorn's access log records method, path and status code.
 - Analysis responses are sent with `Cache-Control: no-store`. The frontend keeps the latest result only in page memory.
 - Your input goes only to the API at `VITE_API_URL`. If that points at another machine, its operator's storage and logging policies apply.
