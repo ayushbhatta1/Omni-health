@@ -463,6 +463,28 @@ def test_real_orchestrator_propagates_errors_instead_of_hiding_them(monkeypatch)
         orchestrator.analyze_input(image_path="x.png")
 
 
+def test_model_load_failure_is_503_and_logged_once(monkeypatch, caplog):
+    """Any load failure (e.g. incompatible weights) is a clean 503, not a 500 per request."""
+    orchestrator = _real_orchestrator(monkeypatch)
+    broken = types.ModuleType("app.ai_models.vision")
+
+    class VisionAnalyzer:
+        def __init__(self):
+            raise RuntimeError("Weights only load failed: /secret/path")
+    broken.VisionAnalyzer = VisionAnalyzer
+    monkeypatch.setitem(sys.modules, "app.ai_models.vision", broken)
+    monkeypatch.setattr(main, "ai_orchestrator", orchestrator)
+    with caplog.at_level("ERROR", logger="omni_health"):
+        for _ in range(2):
+            res = client.post("/analyze/image", files={"file": ("a.png", PNG, "image/png")})
+            assert res.status_code == 503
+            assert "image model is not installed" in res.json()["detail"]
+    load_logs = [r for r in caplog.records if "Could not load" in r.getMessage()]
+    assert len(load_logs) == 1
+    assert "RuntimeError" in load_logs[0].getMessage()
+    assert "/secret/path" not in caplog.text
+
+
 SAMPLES = {
     "png": PNG,
     "jpg": b"\xff\xd8\xff\xe0\x00\x10JFIF\x00",

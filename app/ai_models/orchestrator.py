@@ -2,15 +2,25 @@ from typing import Dict, List, Union
 from functools import cached_property
 import importlib
 
+import logging
+
 from .errors import ModelUnavailableError
+
+logger = logging.getLogger("omni_health")
+_load_failures_logged = set()
 
 
 def _load(modality: str, module: str, cls: str):
-    """Import an analyzer on first use. Missing packages or weights mean the
-    modality is unavailable on this machine, not that the input was bad."""
+    """Import an analyzer on first use. Any failure to import or load (missing
+    packages or weights, incompatible versions, corrupt files) means the modality
+    is unavailable on this machine, not that the input was bad."""
     try:
         return getattr(importlib.import_module(module, __package__), cls)()
-    except (ImportError, OSError) as exc:
+    except Exception as exc:
+        if modality not in _load_failures_logged:
+            _load_failures_logged.add(modality)
+            # Type only, logged once per modality: messages can hold local paths
+            logger.error("Could not load the %s model: %s", modality, type(exc).__name__)
         raise ModelUnavailableError(modality) from exc
 
 
