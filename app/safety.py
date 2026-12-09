@@ -42,7 +42,8 @@ _EMERGENCY = re.compile(r"""\b(
     (isn'?t|is\s+not|stopped|no\s+longer)\s+breathing | unable\s+to\s+breathe? |
     face\s+(is\s+)?droop(ing|y|s)? | drooping\s+face | slurr(ed|ing)\s+(speech|words) |
     (having|had|has|signs\s+of|symptoms\s+of)\s+(a\s+)?stroke | stroke\s+(symptoms|signs) |
-    (is\s+(this|it|that)|could\s+be|might\s+be|may\s+be)\s+a\s+stroke(?![ \t]+of[ \t]+(luck|genius)\b) |
+    (is\s+(this|it|that)|could\s+be|might\s+be|may\s+be)\s+a\s+
+    stroke(?![ \t]+of[ \t]+(luck|genius)\b) |
     sudden\s+(numbness|weakness) |
     seizures? | seizing | having\s+a\s+seizure |
     (severe|heavy|uncontrolled|profuse)\s+bleeding | bleeding\s+(heavily|badly|a\s+lot) |
