@@ -10,6 +10,7 @@ import os
 import tempfile
 from .ai_models.errors import ModelUnavailableError
 from .ai_models.orchestrator import AIOrchestrator
+from .safety import DISCLAIMER, urgent_message
 
 # Never log request bodies, file contents, symptoms or results: only the method,
 # path and exception type are logged.
@@ -57,8 +58,6 @@ DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
 # Initialize AI Orchestrator
 ai_orchestrator = AIOrchestrator()
 
-DISCLAIMER = "This is not a substitute for professional medical advice. Always consult a healthcare professional."
-
 NO_ANALYSIS_FINDING = "Automated analysis isn't available for this input yet."
 NO_ANALYSIS_RECOMMENDATION = "Please talk to a healthcare professional about your symptoms."
 
@@ -72,6 +71,14 @@ class AnalysisResponse(BaseModel):
     recommendations: List[str]
     confidence: float
     disclaimer: str = DISCLAIMER
+    urgent: bool = False
+    urgent_message: Optional[str] = None
+
+
+def _urgent_response(message: str) -> AnalysisResponse:
+    """Red-flag reply: returned instead of running any model."""
+    return AnalysisResponse(findings=[], recommendations=[message], confidence=0.0,
+                            urgent=True, urgent_message=message)
 
 
 def _check_upload_type(upload: UploadFile, modality: str):
@@ -270,6 +277,9 @@ async def analyze_text(request: TextRequest):
         raise HTTPException(status_code=400, detail="Text is empty")
     if len(text) > MAX_TEXT_CHARS:
         raise HTTPException(status_code=413, detail=f"Text is over {MAX_TEXT_CHARS} characters")
+    message = urgent_message(text)
+    if message:
+        return _urgent_response(message)
     results = ai_orchestrator.analyze_input(text=text)
     return _to_response(results)
 
@@ -297,6 +307,9 @@ async def analyze_input(
     try:
         if text and len(text) > MAX_TEXT_CHARS:
             raise HTTPException(status_code=413, detail=f"Text is over {MAX_TEXT_CHARS} characters")
+        message = urgent_message(text)
+        if message:
+            return {"urgent": True, "urgent_message": message, "disclaimer": DISCLAIMER}
         if image:
             image_path = _save_upload(image, await _read_upload(image, "image"))
         if audio:
@@ -311,7 +324,7 @@ async def analyze_input(
             video_path=video_path
         )
         _check_model_errors(results)
-        return results
+        return {**results, "urgent": False, "urgent_message": None, "disclaimer": DISCLAIMER}
     finally:
         _cleanup(image_path)
         _cleanup(audio_path)

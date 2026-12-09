@@ -74,6 +74,11 @@ export function Analysis() {
       <Stack spacing={5}>
         <Heading as="h1">Sample analysis</Heading>
         <Text>Use synthetic or de-identified samples. Submitting sends your input to the configured API.</Text>
+        <Text fontSize="md">
+          <strong>Privacy:</strong> your input is sent only to the configured API. Text is processed in memory; files are
+          written to a temporary file and deleted as soon as processing ends. The API keeps no history, database or logs
+          of what you submit, and this page forgets the result when you leave or reload it.
+        </Text>
         <HStack as="nav" aria-label="Input type" spacing={2} flexWrap="wrap">
           {modes.map(value => (
             <Link as={RouterLink} key={value} to={'/analysis?type=' + value} aria-current={mode === value ? 'page' : undefined}

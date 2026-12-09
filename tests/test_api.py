@@ -86,7 +86,7 @@ def test_cors_does_not_allow_any_origin():
 
 
 def test_empty_analysis_does_not_reassure():
-    body = client.post("/analyze/text", json={"text": "chest pain"}).json()
+    body = client.post("/analyze/text", json={"text": "mild headache"}).json()
     joined = " ".join(body["findings"] + body["recommendations"]).lower()
     assert "no significant findings" not in joined
     assert "routine health monitoring" not in joined
@@ -242,3 +242,67 @@ def test_real_orchestrator_reports_missing_ml_packages(monkeypatch):
     with pytest.raises(ModelUnavailableError) as excinfo:
         orchestrator.analyze_input(text="sample")
     assert excinfo.value.modality == "text"
+
+
+# --- Clinical limitations and emergency guard ---
+
+from app import safety  # noqa: E402
+
+
+def test_every_assessment_carries_the_shared_disclaimer():
+    body = client.post("/analyze/text", json={"text": "mild headache"}).json()
+    assert body["disclaimer"] == safety.DISCLAIMER
+    assert body["urgent"] is False
+    image = client.post("/analyze/image", files={"file": ("a.png", b"png", "image/png")}).json()
+    assert image["disclaimer"] == safety.DISCLAIMER
+    combined = client.post("/analyze", data={"text": "mild headache"}).json()
+    assert combined["disclaimer"] == safety.DISCLAIMER and combined["urgent"] is False
+    text = safety.DISCLAIMER.lower()
+    assert "not a diagnosis" in text and "clinician" in text
+
+
+@pytest.mark.parametrize("text", [
+    "I have crushing chest pain and my left arm hurts",
+    "difficulty breathing since this morning",
+    "her face is drooping and she has slurred speech",
+    "severe bleeding from a cut that won't stop",
+    "he passed out and is unresponsive",
+    "throat is closing after eating peanuts, maybe anaphylaxis",
+])
+def test_red_flags_return_emergency_message_before_models(text, monkeypatch):
+    def must_not_run(**kwargs):
+        raise AssertionError("model ran before the emergency guard")
+    monkeypatch.setattr(main.ai_orchestrator, "analyze_input", must_not_run)
+    body = client.post("/analyze/text", json={"text": text}).json()
+    assert body["urgent"] is True
+    assert "911" in body["urgent_message"]
+    assert body["findings"] == []
+    assert body["disclaimer"] == safety.DISCLAIMER
+
+
+@pytest.mark.parametrize("text", ["I keep thinking about suicide", "I want to hurt myself",
+                                  "thinking about self-harm again"])
+def test_crisis_language_points_to_988(text, monkeypatch):
+    monkeypatch.setattr(main.ai_orchestrator, "analyze_input",
+                        lambda **kw: (_ for _ in ()).throw(AssertionError("model ran")))
+    body = client.post("/analyze/text", json={"text": text}).json()
+    assert body["urgent"] is True
+    assert "988" in body["urgent_message"]
+
+
+def test_emergency_guard_works_even_when_models_are_missing(monkeypatch):
+    from app.ai_models.errors import ModelUnavailableError
+
+    def missing(**kwargs):
+        raise ModelUnavailableError("text")
+    monkeypatch.setattr(main.ai_orchestrator, "analyze_input", missing)
+    res = client.post("/analyze/text", json={"text": "I can't breathe"})
+    assert res.status_code == 200 and res.json()["urgent"] is True
+    res = client.post("/analyze", data={"text": "chest pain"})
+    assert res.status_code == 200 and res.json()["urgent"] is True
+
+
+@pytest.mark.parametrize("text", ["mild seasonal sneezing", "a small bruise on my knee",
+                                  "breathing exercises help me relax"])
+def test_ordinary_text_is_not_flagged(text):
+    assert safety.urgent_message(text) is None
