@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { usePageHeading } from '../hooks/usePageHeading';
 
 const modes = [
   ['image', 'Image', 'Submit a sample photo for image feature extraction.'],
@@ -8,10 +9,11 @@ const modes = [
 ];
 
 export function Home() {
+  const heading = usePageHeading('Home');
   return (
     <div className="container page">
       <div className="intro">
-        <h1>Multimodal analysis lab</h1>
+        <h1 tabIndex={-1} ref={heading}>Multimodal analysis lab</h1>
         <p className="lead">
           Explore four experimental pipelines with synthetic or de-identified inputs. These models have no
           established clinical accuracy, and nothing here is a diagnosis.
