@@ -74,7 +74,7 @@ export const History: React.FC = () => {
             Analysis History
           </Heading>
           <Text color="gray.600">
-            View your past medical analyses and their results
+            The research API currently keeps no analysis history.
           </Text>
         </Box>
 
@@ -88,7 +88,9 @@ export const History: React.FC = () => {
           />
         )}
 
-        {!isLoading && !error && (
+        {!isLoading && !error && history.length === 0 && <Text>No saved results.</Text>}
+
+        {!isLoading && !error && history.length > 0 && (
           <Box overflowX="auto">
             <Table variant="simple">
               <Thead>

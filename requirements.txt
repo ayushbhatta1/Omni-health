@@ -1,6 +1,4 @@
-fastapi==0.104.1
-uvicorn==0.24.0
-python-multipart==0.0.6
+-r requirements-web.txt
 transformers==4.35.2
 Pillow==11.2.1
 numpy==1.26.2
@@ -13,4 +11,3 @@ torch>=2.1.0
 torchaudio>=2.1.0
 torchvision>=0.16.0
 librosa>=0.10.0
-pydantic>=2.0.0
