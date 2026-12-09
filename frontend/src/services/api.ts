@@ -15,6 +15,9 @@ export interface AnalysisResponse {
   recommendations: string[];
   confidence: number;
   disclaimer: string;
+  // True when the input mentioned red-flag symptoms; models were not run
+  urgent?: boolean;
+  urgent_message?: string | null;
 }
 
 export const analyzeImage = async (file: File): Promise<AnalysisResponse> => {

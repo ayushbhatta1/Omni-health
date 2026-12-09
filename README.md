@@ -59,6 +59,21 @@ npm run build
 
 The mobile browser smoke check covers all four input modes using a built frontend and stubbed API. From the frontend directory, install Python Playwright, run `python -m playwright install chromium`, then run `python qa/smoke.py`. Set `CHROMIUM_PATH` to use a locally installed Chromium executable.
 
+## Clinical limitations
+
+- Nothing this app returns is a diagnosis. Every assessment response carries a `disclaimer` field (one constant in `app/safety.py`) saying it is an informational screening aid and to see a clinician, and the UI shows it on every result.
+- The models have no established clinical accuracy, sensitivity or specificity. No clinical validation has been done.
+- Emergency guard: before any model runs, text input is checked against a keyword list of red-flag symptoms (chest pain, difficulty breathing, stroke signs such as face drooping or slurred speech, severe bleeding, unconsciousness, anaphylaxis, overdose, suicidal thoughts or self-harm). On a match the API returns `urgent: true` and an `urgent_message` telling the person to call their local emergency number (911 in the US), or to call or text 988 for suicidal thoughts, and no model output. This works even when the models are not installed. It is a simple keyword screen: it can miss phrasings and also fires on negated mentions such as "no chest pain". It does not check images, audio or video.
+
+## Privacy
+
+- Text is processed in memory. Uploaded files are checked against a per-modality type allow-list and size limit (`MAX_UPLOAD_MB`, default 10), written to a temporary file with a random name, and deleted in a `finally` block when processing ends, including on errors.
+- The API has no database, accounts or history store. `/history` always returns an empty list.
+- The API does not log request bodies, file contents, symptoms or results. Unhandled errors log only the exception type, method and path, and clients get a generic message. Uvicorn's access log records method, path and status code.
+- Analysis responses are sent with `Cache-Control: no-store`. The frontend keeps the latest result only in page memory.
+- Your input goes only to the API at `VITE_API_URL`. If that points at another machine, its operator's storage and logging policies apply.
+- With the ML extras installed, Transformers and Ultralytics download model weights on first use unless they are already cached. No user input is sent with those downloads.
+
 ## Limitations
 
 The text classifier has an untrained classification head and symptom extraction is incomplete. General image, pose and audio features do not establish clinical findings. The UI omits raw vectors and confidence percentages. The legacy combined endpoint returns research data and should run only in a trusted environment. Analysis responses request no HTTP caching. Hosts, proxies and clients can have their own storage and logging policies.
