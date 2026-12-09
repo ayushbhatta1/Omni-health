@@ -1,0 +1,106 @@
+"""Analyzer behaviour with the ML packages replaced by small fakes."""
+import importlib
+import os
+import sys
+import types
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+
+def _import_fresh(monkeypatch, name, fakes):
+    for mod, obj in fakes.items():
+        monkeypatch.setitem(sys.modules, mod, obj)
+    monkeypatch.delitem(sys.modules, "app.ai_models." + name, raising=False)
+    return importlib.import_module("app.ai_models." + name)
+
+
+class FakeLandmark:
+    def __init__(self, x):
+        self.x, self.y, self.z, self.visibility = x, x + 1, x + 2, 0.5
+
+
+class FakeBoxes:
+    data = types.SimpleNamespace(tolist=lambda: [[1.0, 2.0, 3.0, 4.0, 0.9, 0.0]])
+
+
+class FakeYOLO:
+    def __init__(self, path):
+        self.path = path
+        self.calls = []
+
+    def __call__(self, source, **kwargs):
+        self.calls.append(kwargs)
+        return [types.SimpleNamespace(boxes=FakeBoxes(), masks=None)]
+
+
+def _fake_video_modules(n_frames, fps):
+    cv2 = types.ModuleType("cv2")
+    cv2.CAP_PROP_FPS = 5
+    cv2.COLOR_BGR2RGB = 4
+
+    class Capture:
+        def __init__(self, path):
+            self.read_count = 0
+            cv2.last = self
+
+        def isOpened(self):
+            return True
+
+        def get(self, prop):
+            return fps
+
+        def read(self):
+            if self.read_count >= n_frames:
+                return False, None
+            self.read_count += 1
+            return True, object()
+
+        def release(self):
+            pass
+
+    cv2.VideoCapture = Capture
+    cv2.cvtColor = lambda frame, code: frame
+
+    landmarks = types.SimpleNamespace(landmark=[FakeLandmark(0.1)])
+
+    class Processor:
+        def process(self, frame):
+            return types.SimpleNamespace(pose_landmarks=landmarks, multi_face_landmarks=[landmarks])
+
+    mp = types.ModuleType("mediapipe")
+    mp.solutions = types.SimpleNamespace(pose=types.SimpleNamespace(Pose=Processor),
+                                         face_mesh=types.SimpleNamespace(FaceMesh=Processor))
+    ultralytics = types.ModuleType("ultralytics")
+    ultralytics.YOLO = FakeYOLO
+    return {"cv2": cv2, "mediapipe": mp, "ultralytics": ultralytics}
+
+
+def test_video_samples_every_30th_frame_without_keeping_frames(monkeypatch):
+    fakes = _fake_video_modules(n_frames=95, fps=30.0)
+    video = _import_fresh(monkeypatch, "video", fakes)
+    analyzer = video.VideoAnalyzer()
+    result = analyzer.analyze_video("clip.mp4")
+    assert result["frame_count"] == 95
+    assert len(result["detections"]) == 4  # frames 0, 30, 60, 90
+    assert len(analyzer.yolo_model.calls) == 4
+    assert "frames" not in result
+
+
+def test_video_stops_after_120_seconds(monkeypatch):
+    fakes = _fake_video_modules(n_frames=10_000, fps=10.0)
+    video = _import_fresh(monkeypatch, "video", fakes)
+    result = video.VideoAnalyzer().analyze_video("long.mp4")
+    assert result["frame_count"] == 1200  # 120 s at 10 fps
+    assert fakes["cv2"].last.read_count == 1200
+
+
+def test_video_stops_after_300_sampled_frames(monkeypatch):
+    fakes = _fake_video_modules(n_frames=100_000, fps=1000.0)
+    video = _import_fresh(monkeypatch, "video", fakes)
+    result = video.VideoAnalyzer().analyze_video("fast.mp4")
+    assert len(result["detections"]) == 300
+    assert result["frame_count"] == 300 * 30 - 29
+
