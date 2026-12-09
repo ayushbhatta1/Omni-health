@@ -68,6 +68,21 @@ def _fake_video_modules(n_frames, fps):
     landmarks = types.SimpleNamespace(landmark=[FakeLandmark(0.1)])
 
     class Processor:
+        created = []
+
+        def __init__(self):
+            self.closed = False
+            Processor.created.append(self)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.close()
+
+        def close(self):
+            self.closed = True
+
         def process(self, frame):
             return types.SimpleNamespace(pose_landmarks=landmarks, multi_face_landmarks=[landmarks])
 
@@ -76,6 +91,7 @@ def _fake_video_modules(n_frames, fps):
                                          face_mesh=types.SimpleNamespace(FaceMesh=Processor))
     ultralytics = types.ModuleType("ultralytics")
     ultralytics.YOLO = FakeYOLO
+    cv2.Processor = Processor
     return {"cv2": cv2, "mediapipe": mp, "ultralytics": ultralytics}
 
 
@@ -253,3 +269,46 @@ def test_vision_only_opens_advertised_formats(monkeypatch, tmp_path):
     pil.new("RGB", (4, 4)).save(path, format="BMP")  # a real image, but not an accepted format
     with pytest.raises(InputDecodeError):
         vision.VisionAnalyzer().analyze_image(str(path))
+
+
+def test_mediapipe_graphs_are_per_call_and_closed(monkeypatch):
+    fakes = _fake_video_modules(n_frames=5, fps=30.0)
+    video = _import_fresh(monkeypatch, "video", fakes)
+    analyzer = video.VideoAnalyzer()
+    created = fakes["cv2"].Processor.created
+    assert created == []  # nothing shared is built at construction
+    analyzer.analyze_video("a.mp4")
+    analyzer.analyze_video("b.mp4")
+    assert len(created) == 4  # a Pose and a FaceMesh per call
+    assert all(p.closed for p in created)
+
+
+def test_concurrent_first_calls_load_each_model_once(monkeypatch):
+    import importlib.util
+    import threading
+    import time
+    spec = importlib.util.spec_from_file_location(
+        "app.ai_models._orchestrator_lock_test", os.path.join(ROOT, "app", "ai_models", "orchestrator.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    loads = []
+
+    def slow_load(modality, mod, cls):
+        loads.append(modality)
+        time.sleep(0.05)  # wide window for a second thread to race in
+        return object()
+    monkeypatch.setattr(module, "_load", slow_load)
+    orchestrator = module.AIOrchestrator()
+    start = threading.Barrier(8)
+    seen = []
+
+    def first_call():
+        start.wait()
+        seen.append(orchestrator.vision_analyzer)
+    threads = [threading.Thread(target=first_call) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert loads == ["image"]
+    assert len(seen) == 8 and all(a is seen[0] for a in seen)
