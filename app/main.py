@@ -3,8 +3,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from typing import Optional, List
+import asyncio
 import logging
 import os
 import tempfile
@@ -57,6 +59,16 @@ DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
 
 # Initialize AI Orchestrator
 ai_orchestrator = AIOrchestrator()
+
+# Models run in worker threads so the event loop (and /health) stays responsive;
+# at most two inferences run at once to bound CPU and memory.
+_inference_slots = asyncio.Semaphore(2)
+
+
+async def _infer(**inputs) -> dict:
+    async with _inference_slots:
+        return await run_in_threadpool(ai_orchestrator.analyze_input, **inputs)
+
 
 NO_ANALYSIS_FINDING = "Automated analysis isn't available for this input yet."
 NO_ANALYSIS_RECOMMENDATION = "Please talk to a healthcare professional about your symptoms."
@@ -289,7 +301,7 @@ async def analyze_image(file: UploadFile = File(...)):
     content = await _read_upload(file, "image")
     path = _save_upload(file, content)
     try:
-        results = ai_orchestrator.analyze_input(image_path=path)
+        results = await _infer(image_path=path)
         return _to_response(results)
     finally:
         _cleanup(path)
@@ -301,7 +313,7 @@ async def analyze_audio(file: UploadFile = File(...)):
     content = await _read_upload(file, "audio")
     path = _save_upload(file, content)
     try:
-        results = ai_orchestrator.analyze_input(audio_path=path)
+        results = await _infer(audio_path=path)
         return _to_response(results)
     finally:
         _cleanup(path)
@@ -313,7 +325,7 @@ async def analyze_video(file: UploadFile = File(...)):
     content = await _read_upload(file, "video")
     path = _save_upload(file, content)
     try:
-        results = ai_orchestrator.analyze_input(video_path=path)
+        results = await _infer(video_path=path)
         return _to_response(results)
     finally:
         _cleanup(path)
@@ -330,7 +342,7 @@ async def analyze_text(request: TextRequest):
     message = urgent_message(text)
     if message:
         return _urgent_response(message)
-    results = ai_orchestrator.analyze_input(text=text)
+    results = await _infer(text=text)
     return _to_response(results)
 
 
@@ -367,7 +379,7 @@ async def analyze_input(
         if video:
             video_path = _save_upload(video, await _read_upload(video, "video"))
 
-        results = ai_orchestrator.analyze_input(
+        results = await _infer(
             text=text,
             image_path=image_path,
             audio_path=audio_path,
