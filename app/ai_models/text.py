@@ -12,18 +12,15 @@ class TextAnalyzer:
         """
         Analyze symptoms from text description
         """
-        try:
-            inputs = self.tokenizer(text, return_tensors="pt", truncation=True, max_length=512)
-            outputs = self.model(**inputs)
-            predictions = torch.softmax(outputs.logits, dim=1)
-            
-            return {
-                "symptoms": self._extract_symptoms(text),
-                "confidence": predictions.detach().numpy().tolist()
-            }
-        except Exception as e:
-            return {"error": str(e)}
-            
+        inputs = self.tokenizer(text, return_tensors="pt", truncation=True, max_length=512)
+        outputs = self.model(**inputs)
+        predictions = torch.softmax(outputs.logits, dim=1)
+        
+        return {
+            "symptoms": self._extract_symptoms(text),
+            "confidence": predictions.detach().numpy().tolist()
+        }
+
     def analyze_medical_history(self, text: str) -> Dict:
         """
         Analyze medical history from text

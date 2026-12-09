@@ -408,3 +408,53 @@ def test_inference_runs_off_the_event_loop_two_at_a_time(monkeypatch):
     assert health.status_code == 200 and health_time < 1
     assert [r.status_code for r in responses] == [200] * 4
     assert state["peak"] == 2
+
+
+def test_undecodable_input_is_422_with_safe_message(monkeypatch):
+    from app.ai_models.errors import InputDecodeError
+
+    def bad_file(**kwargs):
+        raise InputDecodeError("image") from ValueError("private /home/user/path detail")
+    monkeypatch.setattr(main.ai_orchestrator, "analyze_input", bad_file)
+    res = client.post("/analyze/image", files={"file": ("a.png", b"png", "image/png")})
+    assert res.status_code == 422
+    assert "image file could not be read" in res.json()["detail"]
+    assert "private" not in res.text and "/home/" not in res.text
+
+
+def test_unexpected_analyzer_failure_is_500_not_422(monkeypatch, caplog):
+    def bug(**kwargs):
+        raise KeyError("private detail")
+    monkeypatch.setattr(main.ai_orchestrator, "analyze_input", bug)
+    res = client.post("/analyze/image", files={"file": ("a.png", b"png", "image/png")})
+    assert res.status_code == 500
+    assert res.json() == {"detail": "Internal server error"}
+    assert "KeyError" in caplog.text and "private" not in caplog.text
+
+
+def _real_orchestrator(monkeypatch):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "app.ai_models._real_orchestrator2", os.path.join(ROOT, "app", "ai_models", "orchestrator.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.AIOrchestrator()
+
+
+def test_real_orchestrator_propagates_errors_instead_of_hiding_them(monkeypatch):
+    from app.ai_models.errors import InputDecodeError
+    orchestrator = _real_orchestrator(monkeypatch)
+
+    class Broken:
+        def analyze_image(self, path):
+            raise RuntimeError("bug")
+
+    class Undecodable:
+        def analyze_image(self, path):
+            raise InputDecodeError("image")
+    orchestrator.__dict__["vision_analyzer"] = Broken()
+    with pytest.raises(RuntimeError):
+        orchestrator.analyze_input(image_path="x.png")
+    orchestrator.__dict__["vision_analyzer"] = Undecodable()
+    with pytest.raises(InputDecodeError):
+        orchestrator.analyze_input(image_path="x.png")

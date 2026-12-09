@@ -10,7 +10,7 @@ import asyncio
 import logging
 import os
 import tempfile
-from .ai_models.errors import ModelUnavailableError
+from .ai_models.errors import InputDecodeError, ModelUnavailableError
 from .ai_models.orchestrator import AIOrchestrator
 from .safety import DISCLAIMER, urgent_message
 
@@ -151,6 +151,13 @@ async def validation_error(request: Request, exc: RequestValidationError):
     # FastAPI's default body echoes the submitted input, which may be symptoms
     fields = sorted({".".join(str(p) for p in e.get("loc", ())[1:]) or "body" for e in exc.errors()})
     return _error(422, "Invalid request: check " + ", ".join(fields))
+
+
+@app.exception_handler(InputDecodeError)
+async def input_not_decodable(request: Request, exc: InputDecodeError):
+    # Only decode/format failures are the client's fault; anything else is a 500
+    return _error(422, f"The {exc.modality} file could not be read. Check that it is a valid, "
+                       "uncorrupted file of a supported type.")
 
 
 @app.exception_handler(ModelUnavailableError)
