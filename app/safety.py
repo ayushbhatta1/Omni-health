@@ -68,16 +68,20 @@ _EMERGENCY = re.compile(r"""\b(
     tightness\s+in\s+(my|the|his|her|their)\s+chest |
     chest\s+(feels|is)\s+(so\s+|very\s+|really\s+)?tight |
     (lips|face|skin)\s+(is\s+|are\s+)?(turning|turned|going)\s+blue |
+    turn(ing|ed)\s+blue | (lips|face|skin)\s+(is\s+|are\s+)?blue | blue\s+(lips|face) |
+    (it'?s|it\s+is|that'?s)\s+a\s+stroke |
     worst\s+headache | took\s+too\s+many\s+(pills|tablets) |
     (taken|swallowed)\s+too\s+many\s+(pills|tablets)
 )\b""", re.VERBOSE)
 
 _CRISIS = re.compile(r"""\b(
-    suicid\w* | kill(ing)?\s+myself | end(ing)?\s+my\s+(own\s+)?life | take\s+my\s+(own\s+)?life |
-    want\s+to\s+die | better\s+off\s+dead | self[\s-]?harm\w* | harm(ing)?\s+myself |
-    (wants?|wanting|going|gonna|thinking\s+about|keep|urges?|plan|planning)(\s+to)?\s+
-        (hurt(ing)?|cut(ting)?|harm(ing)?)\s+myself |
-    wish\s+i\s+(was|were)\s+dead | hang(ing)?\s+myself |
+    suicid\w* | kill(ing)?\s+(myself|himself|herself|themselves|themself) |
+    end(ing)?\s+my\s+(own\s+)?life | take\s+my\s+(own\s+)?life |
+    (wanna|want(s|ed)?\s+to)\s+die | better\s+off\s+dead | self[\s-]?harm\w* |
+    harm(ing)?\s+(myself|himself|herself|themselves|themself) |
+    (wanna|wants?|wanting|going|gonna|thinking\s+about|keep|urges?|plan|planning)(\s+to)?\s+
+        (hurt(ing)?|cut(ting)?|harm(ing)?)\s+(myself|himself|herself|themselves|themself) |
+    wish\s+i\s+(was|were)\s+dead | hang(ing)?\s+(myself|himself|herself|themselves|themself) |
     (don'?t|do\s+not|no\s+longer)\s+want\s+to\s+(live|be\s+alive) |
     end\s+it\s+all | no\s+reason\s+to\s+live
 )\b""", re.VERBOSE)

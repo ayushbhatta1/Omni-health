@@ -79,6 +79,11 @@ from app import safety  # noqa: E402
     "someone collapsed on the bus",
     "collapsed and won't respond",
     "he can't stop choking",
+    "my baby is turning blue",
+    "his lips are blue",
+    "blue lips",
+    "I think it's a stroke",
+    "I think it’s a stroke",
 ])
 def test_emergency_phrases_flag(text):
     assert safety.urgent_message(text) == safety.EMERGENCY_MESSAGE
@@ -104,6 +109,12 @@ def test_emergency_phrases_flag(text):
     "I have an urge to cut myself",
     "I'm planning to harm myself",
     "I self-harm",
+    "I wanna die",
+    "she wants to die",
+    "I've wanted to die",
+    "my son wants to kill himself",
+    "they said they'd kill themselves",
+    "I wanna hurt myself",
 ])
 def test_crisis_phrases_flag(text):
     assert safety.CRISIS_MESSAGE in safety.urgent_message(text)
@@ -145,6 +156,8 @@ def test_apostrophe_variants(apostrophe, template, expected):
     "I got choked up at the wedding",
     "I'm choking up a bit",
     "I can't wake up early anymore",
+    "blueberry pie",
+    "feeling blue today",
 ])
 def test_non_urgent_text_is_not_flagged(text):
     assert safety.urgent_message(text) is None
