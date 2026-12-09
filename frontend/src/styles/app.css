@@ -16,6 +16,8 @@ body {
 #root { min-height: 100vh; display: flex; flex-direction: column; }
 main { flex: 1; }
 main:focus { outline: none; }
+/* Headings take focus only from script (route change, new result) */
+h1[tabindex='-1']:focus, h2[tabindex='-1']:focus { outline: none; }
 
 h1, h2, h3 { line-height: 1.25; margin: 0 0 0.5rem; }
 h1 { font-size: 1.75rem; }
@@ -135,6 +137,13 @@ a:hover { color: var(--primary-hover); }
 .urgent { background: var(--danger-surface); color: var(--on-danger); border-radius: 10px; padding: 1.1rem 1.25rem; }
 .urgent__title { font-size: 1.3rem; color: var(--on-danger); }
 .urgent p { font-size: 1.05rem; }
+.urgent__actions { display: flex; flex-wrap: wrap; gap: 0.75rem; list-style: none; padding: 0; margin: 1rem 0 0; }
+.urgent__actions a {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0.55rem 1rem;
+  color: var(--on-danger); font-weight: 700; border: 2px solid var(--on-danger); border-radius: 8px;
+}
+.urgent__actions a:hover { color: var(--on-danger); text-decoration-thickness: 2px; }
+.urgent__actions a:focus-visible { outline-color: var(--on-danger); outline-offset: 3px; }
 
 .results-region { margin-top: 1.25rem; display: grid; gap: 1rem; }
 .result h2 { margin-bottom: 0.25rem; }
