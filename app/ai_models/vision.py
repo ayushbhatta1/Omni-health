@@ -30,7 +30,7 @@ class VisionAnalyzer:
         image_features = self.clip_model.get_image_features(**inputs)
         
         # Run YOLO for object detection and segmentation
-        results = self.yolo_model(image)
+        results = self.yolo_model(image, verbose=False)
         
         # Combine results
         analysis = {

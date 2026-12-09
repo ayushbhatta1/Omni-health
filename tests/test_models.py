@@ -224,3 +224,21 @@ def test_yolo_weights_load_from_models_dir_not_cwd(monkeypatch, tmp_path):
         fakes, _ = _fake_vision_modules()
         vision = _import_fresh(monkeypatch, "vision", fakes)
         assert vision.VisionAnalyzer().yolo_model.path == path
+
+
+def test_yolo_runs_quietly(monkeypatch, tmp_path):
+    video = _import_fresh(monkeypatch, "video", _fake_video_modules(n_frames=31, fps=30.0))
+    analyzer = video.VideoAnalyzer()
+    analyzer.analyze_video("clip.mp4")
+    assert analyzer.yolo_model.calls == [{"verbose": False}] * 2
+    pil = pytest.importorskip("PIL.Image")
+    fakes, _ = _fake_vision_modules()
+    vision = _import_fresh(monkeypatch, "vision", fakes)
+    analyzer = vision.VisionAnalyzer()
+    analyzer.clip_processor = lambda **kw: {}
+    analyzer.clip_model = types.SimpleNamespace(get_image_features=lambda **kw: types.SimpleNamespace(
+        detach=lambda: types.SimpleNamespace(numpy=lambda: types.SimpleNamespace(tolist=lambda: [[0.0]]))))
+    path = tmp_path / "a.png"
+    pil.new("RGB", (4, 4)).save(path)
+    analyzer.analyze_image(str(path))
+    assert analyzer.yolo_model.calls == [{"verbose": False}]
