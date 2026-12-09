@@ -282,7 +282,7 @@ async def private_analysis_responses(request, call_next):
             logger.error("Unhandled %s on %s %s",
                          type(exc).__name__, request.method, request.url.path)
             response = _error(500, "Internal server error")
-    if request.url.path.startswith("/analyze") or request.url.path == "/history":
+    if request.url.path.startswith("/analyze"):
         response.headers["Cache-Control"] = "no-store"
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
@@ -424,12 +424,6 @@ async def analyze_text(request: TextRequest):
         return _urgent_response(message)
     results = await _infer(text=text)
     return _to_response(results)
-
-
-@app.get("/history", response_model=list[AnalysisResponse])
-async def get_history():
-    """Return analysis history (placeholder — no persistence yet)."""
-    return []
 
 
 # --- Combined multimodal endpoint (backward-compatible) ---

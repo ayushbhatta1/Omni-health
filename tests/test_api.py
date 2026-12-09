@@ -119,8 +119,7 @@ def test_model_errors_omit_private_details(path, monkeypatch):
     assert response.headers["cache-control"] == "no-store"
 
 
-def test_success_and_history_prevent_caching():
-    assert client.get("/history").headers["cache-control"] == "no-store"
+def test_success_prevents_caching():
     res = client.post("/analyze/text", json={"text": "sample"})
     assert res.headers["cache-control"] == "no-store"
 
