@@ -1,6 +1,6 @@
 import express from 'express';
 import { createHash } from 'crypto';
-import { readFileSync } from 'fs';
+import { readFileSync, statSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
@@ -11,13 +11,21 @@ const app = express();
 const port = process.env.PORT || 3000;
 
 // CSP for the built app: its own scripts and styles, the inline theme script in
-// index.html (allowed by hash, computed from the built file), and fetches to the API.
-// API_ORIGIN must match the VITE_API_URL the app was built with.
-const apiOrigin = new URL(process.env.API_ORIGIN || process.env.VITE_API_URL || 'http://localhost:8000').origin;
+// index.html (allowed by hash, recomputed whenever the built file changes), and fetches
+// to the API. API_ORIGIN must match the VITE_API_URL the app was built with; a relative
+// value (for example /api) means the API is on this origin.
+const apiUrl = process.env.API_ORIGIN || process.env.VITE_API_URL || 'http://localhost:8000';
+const parsedApi = new URL(apiUrl, 'http://localhost');
+const apiSource = /^[a-z][a-z\d+.-]*:/i.test(apiUrl) ? parsedApi.origin
+  : apiUrl.startsWith('//') ? parsedApi.host // protocol-relative: same scheme as the page
+  : null; // relative path: covered by 'self'
+const indexHtml = join(__dirname, 'dist', 'index.html');
+
+let cached = { mtime: null, csp: '' };
 
 function inlineScriptHashes() {
   try {
-    const html = readFileSync(join(__dirname, 'dist', 'index.html'), 'utf8');
+    const html = readFileSync(indexHtml, 'utf8');
     return [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)]
       .map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
   } catch {
@@ -25,22 +33,36 @@ function inlineScriptHashes() {
   }
 }
 
-const csp = [
-  "default-src 'self'",
-  `script-src 'self' ${inlineScriptHashes().join(' ')}`.trim(),
-  "style-src 'self'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  `connect-src 'self' ${apiOrigin}`,
-  "object-src 'none'",
-  "base-uri 'none'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-].join('; ');
+function currentCsp() {
+  let mtime = null;
+  try {
+    mtime = statSync(indexHtml).mtimeMs;
+  } catch {
+    // not built yet
+  }
+  if (mtime !== cached.mtime || !cached.csp) {
+    cached = {
+      mtime,
+      csp: [
+        "default-src 'self'",
+        `script-src 'self' ${inlineScriptHashes().join(' ')}`.trim(),
+        "style-src 'self'",
+        "img-src 'self' data:",
+        "font-src 'self'",
+        `connect-src 'self'${apiSource ? ' ' + apiSource : ''}`,
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+      ].join('; '),
+    };
+  }
+  return cached.csp;
+}
 
 app.disable('x-powered-by');
 app.use((req, res, next) => {
-  res.setHeader('Content-Security-Policy', csp);
+  res.setHeader('Content-Security-Policy', currentCsp());
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
