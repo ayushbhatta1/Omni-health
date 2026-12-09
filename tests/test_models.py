@@ -242,3 +242,14 @@ def test_yolo_runs_quietly(monkeypatch, tmp_path):
     pil.new("RGB", (4, 4)).save(path)
     analyzer.analyze_image(str(path))
     assert analyzer.yolo_model.calls == [{"verbose": False}]
+
+
+def test_vision_only_opens_advertised_formats(monkeypatch, tmp_path):
+    pil = pytest.importorskip("PIL.Image")
+    from app.ai_models.errors import InputDecodeError
+    fakes, _ = _fake_vision_modules()
+    vision = _import_fresh(monkeypatch, "vision", fakes)
+    path = tmp_path / "a.png"
+    pil.new("RGB", (4, 4)).save(path, format="BMP")  # a real image, but not an accepted format
+    with pytest.raises(InputDecodeError):
+        vision.VisionAnalyzer().analyze_image(str(path))

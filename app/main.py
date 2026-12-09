@@ -46,6 +46,39 @@ ALLOWED_UPLOADS = {
                "video/webm"}),
 }
 
+
+
+def _is_mp3(b: bytes) -> bool:
+    return b.startswith(b"ID3") or (len(b) > 1 and b[0] == 0xFF and b[1] & 0xE0 == 0xE0)
+
+
+def _is_ftyp(b: bytes) -> bool:
+    return b[4:8] == b"ftyp"
+
+
+def _is_quicktime(b: bytes) -> bool:
+    return b[4:8] in (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip", b"pnot")
+
+
+# Per extension: what the first bytes must look like and which declared types
+# go with it. The extension, the declared type and the content must all agree.
+CONTENT_SIGNATURES = {
+    ".png": (lambda b: b.startswith(b"\x89PNG\r\n\x1a\n"), {"image/png"}),
+    ".jpg": (lambda b: b.startswith(b"\xff\xd8\xff"), {"image/jpeg"}),
+    ".jpeg": (lambda b: b.startswith(b"\xff\xd8\xff"), {"image/jpeg"}),
+    ".gif": (lambda b: b[:6] in (b"GIF87a", b"GIF89a"), {"image/gif"}),
+    ".wav": (lambda b: b[:4] == b"RIFF" and b[8:12] == b"WAVE",
+             {"audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave"}),
+    ".mp3": (_is_mp3, {"audio/mpeg", "audio/mp3"}),
+    ".ogg": (lambda b: b.startswith(b"OggS"), {"audio/ogg"}),
+    ".m4a": (_is_ftyp, {"audio/mp4", "audio/x-m4a", "audio/m4a"}),
+    ".mp4": (_is_ftyp, {"video/mp4"}),
+    ".mov": (_is_quicktime, {"video/quicktime"}),
+    ".avi": (lambda b: b[:4] == b"RIFF" and b[8:12] == b"AVI ",
+             {"video/x-msvideo", "video/avi", "video/msvideo"}),
+    ".webm": (lambda b: b.startswith(b"\x1a\x45\xdf\xa3"), {"video/webm"}),
+}
+
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
@@ -111,7 +144,18 @@ async def _read_upload(upload: UploadFile, modality: str) -> bytes:
         raise HTTPException(status_code=413, detail=f"File is over {MAX_UPLOAD_BYTES / 1048576:g} MiB")
     if not content:
         raise HTTPException(status_code=400, detail="File is empty")
+    _check_content_matches_type(upload, content)
     return content
+
+
+def _check_content_matches_type(upload: UploadFile, content: bytes):
+    """Refuse files whose bytes aren't the format their extension and declared type claim."""
+    extension = os.path.splitext(os.path.basename(upload.filename or ""))[1].lower()
+    content_type = (upload.content_type or "").split(";")[0].strip().lower()
+    looks_right, content_types = CONTENT_SIGNATURES[extension]
+    if content_type not in content_types or not looks_right(content[:16]):
+        raise HTTPException(status_code=415,
+                            detail="The file's content doesn't match its type. Upload the original file.")
 
 
 def _save_upload(upload: UploadFile, content: bytes) -> str:
