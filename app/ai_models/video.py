@@ -1,7 +1,10 @@
 import cv2
-import numpy as np
 import mediapipe as mp
 from ultralytics import YOLO
+
+SAMPLE_EVERY = 30  # run YOLO on every 30th frame
+MAX_SAMPLED_FRAMES = 300
+MAX_SECONDS = 120
 
 class VideoAnalyzer:
     def __init__(self):
@@ -13,55 +16,60 @@ class VideoAnalyzer:
         
     def analyze_video(self, video_path):
         """
-        Analyze video for medical conditions
+        Analyze video for medical conditions.
+
+        Frames are processed as they are decoded and never kept. Pose and face
+        run on every frame, YOLO on every SAMPLE_EVERY-th frame; decoding stops
+        after MAX_SAMPLED_FRAMES sampled frames or MAX_SECONDS of video.
         """
         try:
             cap = cv2.VideoCapture(video_path)
-            frames = []
+            fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
             pose_data = []
             face_data = []
-            
+            detections = []
+            frame_count = 0
+
             while cap.isOpened():
+                if len(detections) >= MAX_SAMPLED_FRAMES or frame_count / fps >= MAX_SECONDS:
+                    break
                 ret, frame = cap.read()
                 if not ret:
                     break
-                    
+
                 # Convert to RGB for MediaPipe
                 rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                
+
                 # Analyze pose
                 pose_results = self.pose.process(rgb_frame)
                 if pose_results.pose_landmarks:
                     pose_data.append(pose_results.pose_landmarks.landmark)
-                
+
                 # Analyze face
                 face_results = self.face.process(rgb_frame)
                 if face_results.multi_face_landmarks:
                     face_data.append(face_results.multi_face_landmarks[0].landmark)
-                
-                frames.append(frame)
-            
+
+                # Run YOLO on key frames
+                if frame_count % SAMPLE_EVERY == 0:
+                    results = self.yolo_model(frame)
+                    detections.append(results[0].boxes.data.tolist())
+                frame_count += 1
+
             cap.release()
-            
-            # Run YOLO on key frames
-            key_frames = frames[::30]  # Sample every 30th frame
-            detections = []
-            for frame in key_frames:
-                results = self.yolo_model(frame)
-                detections.append(results[0].boxes.data.tolist())
-            
+
             analysis = {
                 "pose_data": pose_data,
                 "face_data": face_data,
                 "detections": detections,
-                "frame_count": len(frames)
+                "frame_count": frame_count
             }
-            
+
             return analysis
-            
+
         except Exception as e:
             return {"error": str(e)}
-            
+
     def analyze_gait(self, video_path):
         """
         Analyze walking patterns

@@ -187,6 +187,22 @@ def _check_model_errors(results: dict):
         raise HTTPException(status_code=422, detail="The analyzer could not process this input.")
 
 
+def _jsonable(value):
+    """Turn analyzer output into plain JSON types. MediaPipe landmarks become
+    [x, y, z, visibility] floats; other sequences become lists."""
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (str, bytes, int, float, bool)) or value is None:
+        return value
+    if all(hasattr(value, a) for a in ("x", "y", "z")):
+        return [float(value.x), float(value.y), float(value.z), float(getattr(value, "visibility", 0.0))]
+    if hasattr(value, "tolist"):
+        return value.tolist()
+    if hasattr(value, "__iter__"):
+        return [_jsonable(v) for v in value]
+    return None
+
+
 def _to_response(results: dict) -> AnalysisResponse:
     """Return compact summaries for the UI and keep raw vectors in the research API."""
     _check_model_errors(results)
@@ -324,7 +340,7 @@ async def analyze_input(
             video_path=video_path
         )
         _check_model_errors(results)
-        return {**results, "urgent": False, "urgent_message": None, "disclaimer": DISCLAIMER}
+        return {**_jsonable(results), "urgent": False, "urgent_message": None, "disclaimer": DISCLAIMER}
     finally:
         _cleanup(image_path)
         _cleanup(audio_path)

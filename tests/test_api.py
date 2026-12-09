@@ -306,3 +306,16 @@ def test_emergency_guard_works_even_when_models_are_missing(monkeypatch):
                                   "breathing exercises help me relax"])
 def test_ordinary_text_is_not_flagged(text):
     assert safety.urgent_message(text) is None
+
+
+def test_legacy_analyze_serialises_landmark_objects(monkeypatch):
+    class Landmark:  # shaped like a MediaPipe NormalizedLandmark
+        x, y, z, visibility = 0.25, 1.25, 2.25, 0.5
+
+    def fake(**kwargs):
+        return {"video_analysis": {"pose_data": [[Landmark()]], "frame_count": 1},
+                "differential_diagnosis": [], "recommendations": []}
+    monkeypatch.setattr(main.ai_orchestrator, "analyze_input", fake)
+    res = client.post("/analyze", data={"text": "mild headache"})
+    assert res.status_code == 200
+    assert res.json()["video_analysis"]["pose_data"] == [[[0.25, 1.25, 2.25, 0.5]]]
