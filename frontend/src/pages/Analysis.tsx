@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AnalysisResult, ClinicalNotice } from '../components/AnalysisResult';
 import { ApiErrorMessage, Loading, StatusMessage } from '../components/StatusMessage';
+import { usePageHeading } from '../hooks/usePageHeading';
 import { analyzeImage, analyzeAudio, analyzeVideo, analyzeText, ApiError, type AnalysisResponse } from '../services/api';
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -125,9 +126,10 @@ function Intake({ mode }: { mode: Mode }) {
 export default function Analysis() {
   const [params] = useSearchParams();
   const mode = modes.find(value => value === params.get('type')) ?? 'image';
+  const heading = usePageHeading('Sample analysis');
   return (
     <div className="container page page--narrow">
-      <h1>Sample analysis</h1>
+      <h1 tabIndex={-1} ref={heading}>Sample analysis</h1>
       <p className="lead">Use synthetic or de-identified samples only.</p>
       <nav aria-label="Input type">
         <ul className="segmented">

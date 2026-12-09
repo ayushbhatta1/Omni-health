@@ -4,8 +4,14 @@ import { Navigation } from './components/Navigation';
 import { Loading } from './components/StatusMessage';
 import { useOnline } from './hooks/useOnline';
 import { Home } from './pages/Home';
+import { usePageHeading } from './hooks/usePageHeading';
 
 const Analysis = lazy(() => import('./pages/Analysis'));
+
+function NotFound() {
+  const heading = usePageHeading('Page not found');
+  return <div className="container page"><h1 tabIndex={-1} ref={heading}>Page not found</h1></div>;
+}
 
 export default function App() {
   const online = useOnline();
@@ -23,7 +29,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/analysis" element={<Analysis />} />
-            <Route path="*" element={<div className="container page"><h1>Page not found</h1></div>} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
       </main>
