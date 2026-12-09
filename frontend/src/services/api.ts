@@ -10,7 +10,7 @@ export interface AnalysisResponse {
   urgent_message?: string | null;
 }
 
-export type ApiErrorKind = 'offline' | 'network' | 'unavailable' | 'rejected' | 'server';
+export type ApiErrorKind = 'offline' | 'network' | 'busy' | 'unavailable' | 'rejected' | 'server';
 
 /** An API failure with a message that is safe to show as-is. */
 export class ApiError extends Error {
@@ -44,6 +44,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     if (typeof body?.detail === 'string') detail = body.detail;
   } catch {
     // Not JSON (for example a proxy error page)
+  }
+  // A busy server answers 503 with Retry-After; a missing model answers 503 without it
+  if (response.status === 503 && response.headers.has('Retry-After')) {
+    throw new ApiError('busy', 'The server is busy. Try again in a few seconds.', 503);
   }
   if (response.status === 503) {
     throw new ApiError('unavailable', detail || 'This model is not available on the server.', 503);

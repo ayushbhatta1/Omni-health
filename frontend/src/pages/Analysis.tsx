@@ -45,6 +45,18 @@ function Intake({ mode }: { mode: Mode }) {
     if (target) { target.focus(); setFocusTo(null); }
   }, [focusTo, busy]);
 
+  // When a request ends, <Loading> (or the pressed button) goes away: move focus to the result,
+  // the error, or the submit button so it isn't left on the page body
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (wasBusy.current && !busy) {
+      const target = document.getElementById(result ? 'result-heading' : apiError ? `${id}-error-heading` : '')
+        ?? submitButton.current;
+      target?.focus();
+    }
+    wasBusy.current = busy;
+  }, [busy, result, apiError, id]);
+
   function reset() {
     setResult(null); setApiError(null); setFieldError(''); setCancelled(false);
   }
@@ -129,7 +141,7 @@ function Intake({ mode }: { mode: Mode }) {
       <div className="results-region" aria-live={result?.urgent ? undefined : 'polite'}>
         {busy && <Loading ref={loading} label="Processing sample. Large models can take a while on first use." />}
         {cancelled && !busy && <StatusMessage title="Analysis cancelled"><p>Nothing was shown. You can analyze again.</p></StatusMessage>}
-        {apiError && <ApiErrorMessage error={apiError} onRetry={() => void submit(undefined, true)} />}
+        {apiError && <ApiErrorMessage error={apiError} titleId={`${id}-error-heading`} onRetry={() => void submit(undefined, true)} />}
         {result && <AnalysisResult result={result} />}
       </div>
     </>
