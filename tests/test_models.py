@@ -312,3 +312,46 @@ def test_concurrent_first_calls_load_each_model_once(monkeypatch):
         t.join()
     assert loads == ["image"]
     assert len(seen) == 8 and all(a is seen[0] for a in seen)
+
+
+def _png_header(width, height):
+    """A tiny PNG whose IHDR declares width x height pixels (no real pixel data)."""
+    import struct
+    import zlib
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
+            + chunk(b"IDAT", zlib.compress(b"\x00" * 16)) + chunk(b"IEND", b""))
+
+
+@pytest.mark.parametrize("size", [
+    (7000, 7000),      # 49 Mpx: over the limit, PIL only warns
+    (100_000, 100_000),  # far over: PIL raises DecompressionBombError
+])
+def test_decompression_bomb_is_422_decode_error(monkeypatch, tmp_path, size):
+    pytest.importorskip("PIL")
+    from app.ai_models.errors import InputDecodeError
+    fakes, _ = _fake_vision_modules()
+    vision = _import_fresh(monkeypatch, "vision", fakes)
+    path = tmp_path / "bomb.png"
+    path.write_bytes(_png_header(*size))
+    assert path.stat().st_size < 200
+    with pytest.raises(InputDecodeError):
+        vision.VisionAnalyzer().analyze_image(str(path))
+
+
+def test_image_size_checked_before_load_even_without_pil_limit(monkeypatch, tmp_path):
+    pil = pytest.importorskip("PIL.Image")
+    from app.ai_models.errors import InputDecodeError
+    fakes, _ = _fake_vision_modules()
+    vision = _import_fresh(monkeypatch, "vision", fakes)
+    monkeypatch.setattr(pil, "MAX_IMAGE_PIXELS", None)  # something else reset PIL's limit
+    loaded = []
+    monkeypatch.setattr(pil.Image, "load", lambda self: loaded.append(self))
+    path = tmp_path / "big.png"
+    path.write_bytes(_png_header(7000, 7000))
+    with pytest.raises(InputDecodeError):
+        vision.open_image(str(path))
+    assert loaded == []

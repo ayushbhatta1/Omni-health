@@ -1,4 +1,5 @@
 import threading
+import warnings
 
 import torch
 import torchvision
@@ -13,6 +14,31 @@ from .errors import InputDecodeError
 # Only the formats the API accepts, so no other PIL decoder is reachable
 IMAGE_FORMATS = ["PNG", "JPEG", "GIF"]
 
+# A small file can declare huge dimensions (a decompression bomb). PIL's limit is
+# process-wide; this module sets it, and also checks the size itself before load().
+MAX_IMAGE_PIXELS = 40_000_000
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+
+
+def open_image(image_path):
+    """Open and decode an uploaded image, refusing undecodable or oversized ones."""
+    try:
+        with warnings.catch_warnings():
+            # PIL only warns between 1x and 2x the limit; treat that as an error too
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            image = Image.open(image_path, formats=IMAGE_FORMATS)
+            width, height = image.size
+            if width * height > MAX_IMAGE_PIXELS:
+                image.close()
+                raise InputDecodeError("image")
+            image.load()
+    except InputDecodeError:
+        raise
+    except (UnidentifiedImageError, ValueError, OSError,
+            Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+        raise InputDecodeError("image") from exc
+    return image
+
 class VisionAnalyzer:
     def __init__(self):
         self.clip_model = CLIPModel.from_pretrained("openai/clip-vit-base-patch32")
@@ -25,11 +51,7 @@ class VisionAnalyzer:
         Analyze medical images for abnormalities and conditions
         """
         # Load and preprocess image
-        try:
-            image = Image.open(image_path, formats=IMAGE_FORMATS)
-            image.load()
-        except (UnidentifiedImageError, ValueError, OSError) as exc:
-            raise InputDecodeError("image") from exc
+        image = open_image(image_path)
         
         # Run CLIP analysis for general medical conditions
         inputs = self.clip_processor(images=image, return_tensors="pt")
