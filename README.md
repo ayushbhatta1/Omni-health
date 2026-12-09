@@ -8,7 +8,7 @@ React, TypeScript, Vite and Chakra UI provide the sample intake and results scre
 
 ## Local setup
 
-Use Python 3.11 for the pinned ML dependencies and Node 22.12 or later for the frontend. Install the size-intensive ML packages and weights on a machine with enough storage. Each modality loads its dependencies and weights on first use. The health and history routes work with just the FastAPI web dependencies.
+Use Python 3.11 for the pinned ML dependencies and Node 22.12 or later for the frontend. Install the size-intensive ML packages and weights on a machine with enough storage. Each modality loads its dependencies and weights on first use. For a lightweight API startup, install `requirements-web.txt` in its own environment and run `python -m app.main`. The health and history routes work without model packages. CI and the full runtime share the same web dependency file.
 
 ```bash
 python -m venv .venv
@@ -49,7 +49,7 @@ curl -X POST http://localhost:8000/analyze/text -H 'Content-Type: application/js
 The API tests exercise validation, temporary file cleanup, private error handling and summary generation using a substitute orchestrator. They do not evaluate the models.
 
 ```bash
-pip install 'fastapi==0.104.1' 'python-multipart==0.0.20' 'httpx<0.28' pytest
+python -m pip install -r requirements-test.txt
 python -m pytest -q tests
 cd frontend
 npm ci
