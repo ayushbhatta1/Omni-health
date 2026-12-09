@@ -28,8 +28,8 @@ export const Navigation: React.FC = () => {
       px={4}
       py={2}
     >
-      <Flex h={16} alignItems="center" justifyContent="space-between">
-        <HStack spacing={8} alignItems="center">
+      <Flex minH={14} alignItems="center" justifyContent="space-between">
+        <HStack spacing={{ base: 2, md: 8 }} flexWrap="wrap" alignItems="center">
           <Link
             as={RouterLink}
             to="/"
@@ -38,13 +38,13 @@ export const Navigation: React.FC = () => {
             color="brand.500"
             _hover={{ textDecoration: 'none', color: 'brand.600' }}
           >
-            Medical AI Assistant
+            Omni Health Lab
           </Link>
           <HStack spacing={4}>
             <Link
               as={RouterLink}
               to="/"
-              color="gray.600"
+              color="inherit"
               _hover={{ color: 'brand.500' }}
             >
               Home
@@ -52,7 +52,7 @@ export const Navigation: React.FC = () => {
             <Link
               as={RouterLink}
               to="/analysis"
-              color="gray.600"
+              color="inherit"
               _hover={{ color: 'brand.500' }}
             >
               Analysis
@@ -60,7 +60,7 @@ export const Navigation: React.FC = () => {
             <Link
               as={RouterLink}
               to="/history"
-              color="gray.600"
+              color="inherit"
               _hover={{ color: 'brand.500' }}
             >
               History
