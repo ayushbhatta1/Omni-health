@@ -83,6 +83,7 @@ from app import safety  # noqa: E402
     "his lips are blue",
     "blue lips",
     "I think it's a stroke",
+    "could be a stroke of some kind",
     "I think it’s a stroke",
 ])
 def test_emergency_phrases_flag(text):
