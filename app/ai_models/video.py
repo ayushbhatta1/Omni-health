@@ -56,7 +56,7 @@ class VideoAnalyzer:
 
             # Run YOLO on key frames
             if frame_count % SAMPLE_EVERY == 0:
-                results = self.yolo_model(frame)
+                results = self.yolo_model(frame, verbose=False)
                 detections.append(results[0].boxes.data.tolist())
             frame_count += 1
 
