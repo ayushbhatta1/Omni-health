@@ -446,3 +446,28 @@ def test_video_frame_larger_than_header_claims_is_refused(monkeypatch):
     fakes["cv2"].VideoCapture.read = lambda self: (True, types.SimpleNamespace(shape=(2160, 3840, 3)))
     with pytest.raises(InputDecodeError):
         video.VideoAnalyzer().analyze_video("liar.mp4")
+
+
+def test_text_inference_runs_without_grad_and_is_not_called_confidence(monkeypatch):
+    torch = pytest.importorskip("torch")
+    transformers = types.ModuleType("transformers")
+    grad_enabled = []
+
+    class Tokenizer:
+        def __call__(self, text, **kwargs):
+            return {"input_ids": torch.tensor([[1, 2]])}
+
+    class Model:
+        def __call__(self, **inputs):
+            grad_enabled.append(torch.is_grad_enabled())
+            logits = torch.tensor([[0.2, 0.1]], requires_grad=True) * 2
+            return types.SimpleNamespace(logits=logits)
+    transformers.AutoTokenizer = types.SimpleNamespace(from_pretrained=lambda name: Tokenizer())
+    transformers.AutoModelForSequenceClassification = types.SimpleNamespace(
+        from_pretrained=lambda name: Model())
+    text = _import_fresh(monkeypatch, "text", {"transformers": transformers})
+    result = text.TextAnalyzer().analyze_symptoms("mild headache")
+    assert grad_enabled == [False]
+    assert "confidence" not in result
+    assert result["model_status"] == "experimental, not a trained classifier"
+    assert len(result["experimental_scores"][0]) == 2

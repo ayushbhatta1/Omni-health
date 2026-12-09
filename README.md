@@ -104,7 +104,7 @@ The mobile browser smoke check covers all four input modes using a built fronten
 
 ## Limitations
 
-The text classifier has an untrained classification head and symptom extraction is incomplete. General image, pose and audio features do not establish clinical findings. The UI omits raw vectors and confidence percentages. The legacy combined endpoint returns research data and should run only in a trusted environment. Analysis responses request no HTTP caching. Hosts, proxies and clients can have their own storage and logging policies.
+The text classifier has an untrained (randomly initialised) classification head, so its output is not a confidence: the API labels it `"model_status": "experimental, not a trained classifier"` and returns it as `experimental_scores`, and symptom extraction is incomplete. General image, pose and audio features do not establish clinical findings. The UI omits raw vectors and confidence percentages. The legacy combined endpoint returns research data and should run only in a trusted environment. Analysis responses request no HTTP caching. Hosts, proxies and clients can have their own storage and logging policies.
 
 Upload checks require the file extension, the declared content type and the leading bytes (magic number) to agree, and images are opened with only the PNG, JPEG and GIF decoders. A file that starts right can still be malformed further in, so the media decoders still see untrusted bytes. `frontend/package.json` still lists Chakra UI, MUI, axios and other packages that the redesigned UI no longer imports; removing them needs a lockfile refresh with network access.
 
