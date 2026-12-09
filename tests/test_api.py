@@ -599,3 +599,19 @@ def test_content_not_matching_type_is_415(path, name, ctype, sample):
 def test_combined_endpoint_sniffs_content():
     res = client.post("/analyze", files={"image": ("a.png", b"<html>hi</html>", "image/png")})
     assert res.status_code == 415
+
+
+def test_condition_names_never_reach_the_response(monkeypatch):
+    results = {"text_analysis": {"summary": "fake"},
+               "differential_diagnosis": [{"condition": "Migraine"}, "Flu"],
+               "recommendations": []}
+    body = main._to_response(results).model_dump()
+    assert not any(f.startswith("Possible:") for f in body["findings"])
+    assert "Migraine" not in str(body) and "Flu" not in str(body)
+    assert "differential_diagnosis" not in body
+
+    monkeypatch.setattr(main.ai_orchestrator, "analyze_input", lambda **kw: results)
+    res = client.post("/analyze", data={"text": "mild headache"})
+    assert res.status_code == 200
+    assert "differential_diagnosis" not in res.json()
+    assert "Migraine" not in res.text

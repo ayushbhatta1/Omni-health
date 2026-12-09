@@ -311,6 +311,8 @@ def _check_model_errors(results: dict):
 
 # Raw body and face landmarks are biometric data; the API never returns them
 LANDMARK_KEYS = {"pose_data", "face_data", "gait_patterns", "facial_patterns"}
+# Condition guesses are never returned to the client; this is not a diagnostic tool
+DIAGNOSIS_KEYS = {"differential_diagnosis"}
 
 
 def _jsonable(value):
@@ -347,12 +349,7 @@ def _to_response(results: dict) -> AnalysisResponse:
             if key == "video_analysis" and isinstance(analysis.get("frame_count"), int):
                 findings.append(f"Video frames processed: {analysis['frame_count']}.")
 
-    for diag in results.get("differential_diagnosis", []):
-        if isinstance(diag, dict):
-            findings.append(f"Possible: {diag.get('condition', diag)}")
-        elif diag:
-            findings.append(str(diag))
-
+    # differential_diagnosis is deliberately ignored (see DIAGNOSIS_KEYS)
     # The diagnosis and recommendation steps are still placeholders, so an empty
     # result means "nothing was analysed", not "you're fine". Saying "No
     # significant findings" here would falsely reassure someone with symptoms.
@@ -469,6 +466,7 @@ async def analyze_input(
             video_path=video_path
         )
         _check_model_errors(results)
+        results = {k: v for k, v in results.items() if k not in DIAGNOSIS_KEYS}
         return {**_jsonable(results), "urgent": False, "urgent_message": None,
                 "disclaimer": DISCLAIMER}
     finally:
