@@ -147,6 +147,38 @@ async def model_unavailable(request: Request, exc: ModelUnavailableError):
                        "Install the ML requirements and model weights to enable it.")
 
 
+class BodySizeLimit:
+    """Count POST body bytes as they stream in and refuse the request with 413
+    once they pass the limit. Covers chunked uploads that send no Content-Length."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST":
+            return await self.app(scope, receive, send)
+        limit = MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD
+        received = 0
+
+        async def limited_receive():
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:
+                    # FastAPI re-raises HTTPException from body parsing, so this
+                    # reaches the JSON error handler below
+                    raise HTTPException(status_code=413,
+                                        detail=f"Request is over {MAX_UPLOAD_BYTES / 1048576:g} MiB")
+            return message
+
+        await self.app(scope, limited_receive, send)
+
+
+# Added before the middleware below, so it runs inside it and its 413 gets the same headers
+app.add_middleware(BodySizeLimit)
+
+
 @app.middleware("http")
 async def private_analysis_responses(request, call_next):
     length = request.headers.get("content-length")
