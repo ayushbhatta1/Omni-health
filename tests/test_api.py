@@ -44,8 +44,8 @@ def test_health():
 
 
 def test_upload_filename_cannot_escape_temp_dir(tmp_path):
-    target = os.path.join(ROOT, "app", "owned.txt")
-    files = {"file": ("../app/owned.txt", b"not an image", "image/png")}
+    target = os.path.join(ROOT, "app", "owned.png")
+    files = {"file": ("../app/owned.png", b"not an image", "image/png")}
     res = client.post("/analyze/image", files=files)
     assert res.status_code == 200
     assert not os.path.exists(target)
@@ -128,3 +128,117 @@ def test_result_summary_keeps_feature_vectors_and_landmarks_out_of_ui():
     assert body.findings == [
         "Image features extracted.", "Recording duration: 1.2 seconds.", "Video frames processed: 3.",
     ]
+
+
+# --- Input handling and privacy hardening ---
+
+def test_oversized_upload_rejected_before_parsing(monkeypatch):
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 10)
+    monkeypatch.setattr(main, "MULTIPART_OVERHEAD", 0)
+    calls = len(main.ai_orchestrator.calls)
+    res = client.post("/analyze/image", files={"file": ("a.png", b"x" * 500, "image/png")})
+    assert res.status_code == 413
+    assert "detail" in res.json()
+    assert len(main.ai_orchestrator.calls) == calls
+
+
+@pytest.mark.parametrize("path,name,ctype", [
+    ("/analyze/image", "a.exe", "image/png"),          # bad extension
+    ("/analyze/image", "a.png", "application/pdf"),    # bad declared type
+    ("/analyze/audio", "a.mp4", "video/mp4"),          # wrong modality
+    ("/analyze/video", "a.html", "text/html"),
+])
+def test_bad_upload_type_rejected(path, name, ctype):
+    calls = len(main.ai_orchestrator.calls)
+    res = client.post(path, files={"file": (name, b"data", ctype)})
+    assert res.status_code == 415
+    assert len(main.ai_orchestrator.calls) == calls
+
+
+def test_combined_endpoint_checks_upload_type():
+    res = client.post("/analyze", files={"image": ("a.svg", b"<svg/>", "image/svg+xml")})
+    assert res.status_code == 415
+
+
+def test_upload_temp_file_deleted_when_analysis_crashes(monkeypatch):
+    seen = []
+
+    def crash(**kwargs):
+        seen.append(kwargs["audio_path"])
+        raise RuntimeError("boom")
+    monkeypatch.setattr(main.ai_orchestrator, "analyze_input", crash)
+    res = client.post("/analyze/audio", files={"file": ("a.wav", b"RIFF", "audio/wav")})
+    assert res.status_code == 500
+    assert seen and not os.path.exists(seen[0])
+
+
+def test_cors_allows_configured_origin_only():
+    ok = client.options("/analyze/text", headers={
+        "Origin": "http://localhost:5173", "Access-Control-Request-Method": "POST"})
+    assert ok.headers.get("access-control-allow-origin") == "http://localhost:5173"
+    bad = client.post("/analyze/text", json={"text": "sample"}, headers={"Origin": "https://evil.example"})
+    assert "access-control-allow-origin" not in bad.headers
+
+
+def test_500_has_no_stack_trace_or_private_details(monkeypatch, caplog):
+    def crash(**kwargs):
+        raise ValueError("secret symptom text at /home/user/private/path.py")
+    monkeypatch.setattr(main.ai_orchestrator, "analyze_input", crash)
+    res = client.post("/analyze/text", json={"text": "secret symptom text"})
+    assert res.status_code == 500
+    assert res.json() == {"detail": "Internal server error"}
+    for leak in ("Traceback", "secret", "/home/", "ValueError"):
+        assert leak not in res.text
+    assert "secret" not in caplog.text
+
+
+def test_validation_error_does_not_echo_input():
+    res = client.post("/analyze/text", json={"text": ["private symptom"]})
+    assert res.status_code == 422
+    assert "private symptom" not in res.text
+    assert set(res.json()) == {"detail"}
+
+
+def test_unknown_route_returns_json_error():
+    res = client.get("/nope")
+    assert res.status_code == 404
+    assert res.json() == {"detail": "Not Found"}
+
+
+def test_security_headers():
+    res = client.get("/health")
+    assert res.headers["x-content-type-options"] == "nosniff"
+    assert res.headers["x-frame-options"] == "DENY"
+    assert res.headers["referrer-policy"] == "no-referrer"
+    assert "default-src 'none'" in res.headers["content-security-policy"]
+    assert "frame-ancestors 'none'" in res.headers["content-security-policy"]
+
+
+def test_model_missing_returns_503(monkeypatch):
+    from app.ai_models.errors import ModelUnavailableError
+
+    def missing(**kwargs):
+        raise ModelUnavailableError("image")
+    monkeypatch.setattr(main.ai_orchestrator, "analyze_input", missing)
+    res = client.post("/analyze/image", files={"file": ("a.png", b"png", "image/png")})
+    assert res.status_code == 503
+    assert "image model is not installed" in res.json()["detail"]
+
+
+def test_real_orchestrator_reports_missing_ml_packages(monkeypatch):
+    """The real orchestrator must import without torch and raise ModelUnavailableError lazily."""
+    import importlib.util
+    from app.ai_models.errors import ModelUnavailableError
+
+    for name in ("torch", "transformers", "cv2", "mediapipe", "ultralytics", "torchaudio"):
+        monkeypatch.setitem(sys.modules, name, None)  # makes "import name" fail
+    for name in ("text", "vision", "audio", "video"):
+        monkeypatch.delitem(sys.modules, "app.ai_models." + name, raising=False)
+    spec = importlib.util.spec_from_file_location(
+        "app.ai_models._real_orchestrator", os.path.join(ROOT, "app", "ai_models", "orchestrator.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    orchestrator = module.AIOrchestrator()  # no model loaded at construction
+    with pytest.raises(ModelUnavailableError) as excinfo:
+        orchestrator.analyze_input(text="sample")
+    assert excinfo.value.modality == "text"

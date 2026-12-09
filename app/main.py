@@ -1,32 +1,58 @@
-from fastapi import FastAPI, File, UploadFile, Form, HTTPException
+from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from typing import Optional, List
+import logging
 import os
 import tempfile
+from .ai_models.errors import ModelUnavailableError
 from .ai_models.orchestrator import AIOrchestrator
+
+# Never log request bodies, file contents, symptoms or results: only the method,
+# path and exception type are logged.
+logger = logging.getLogger("omni_health")
 
 app = FastAPI(title="Medical AI Assistant API")
 
 
-# Configure CORS. Browsers reject "*" together with credentials, and the API uses no
-# cookies, so list the frontend origins explicitly (comma-separated in ALLOWED_ORIGINS).
+# CORS: only the listed frontend origins (comma-separated in ALLOWED_ORIGINS).
+# The API uses no cookies, so credentials stay off.
 ALLOWED_ORIGINS = [
     o.strip()
-    for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:3000").split(",")
-    if o.strip()
+    for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:4173").split(",")
+    if o.strip() and o.strip() != "*"
 ]
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS,
-    allow_credentials=False,
-    allow_methods=["GET", "POST"],
-    allow_headers=["*"],
-)
 
-# Upload limits in megabytes, overridable with MAX_UPLOAD_MB
-MAX_UPLOAD_BYTES = int(float(os.getenv("MAX_UPLOAD_MB", "100")) * 1024 * 1024)
+# Upload limit in megabytes, overridable with MAX_UPLOAD_MB (the UI also uses 10 MiB)
+MAX_UPLOAD_BYTES = int(float(os.getenv("MAX_UPLOAD_MB", "10")) * 1024 * 1024)
 MAX_TEXT_CHARS = 5000
+# Room for multipart boundaries and form fields on top of the file itself
+MULTIPART_OVERHEAD = 64 * 1024
+
+# Accepted uploads per modality: both the extension and the declared type must match
+ALLOWED_UPLOADS = {
+    "image": ({".png", ".jpg", ".jpeg", ".gif"}, {"image/png", "image/jpeg", "image/gif"}),
+    "audio": ({".mp3", ".wav", ".ogg", ".m4a"},
+              {"audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave",
+               "audio/ogg", "audio/mp4", "audio/x-m4a", "audio/m4a"}),
+    "video": ({".mp4", ".mov", ".avi", ".webm"},
+              {"video/mp4", "video/quicktime", "video/x-msvideo", "video/avi", "video/msvideo",
+               "video/webm"}),
+}
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Resource-Policy": "same-site",
+}
+# A JSON API needs no scripts, styles or frames. The interactive docs load
+# Swagger UI from a CDN, so they get no CSP (keep the API on loopback).
+API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
 
 # Initialize AI Orchestrator
 ai_orchestrator = AIOrchestrator()
@@ -48,11 +74,22 @@ class AnalysisResponse(BaseModel):
     disclaimer: str = DISCLAIMER
 
 
-async def _read_upload(upload: UploadFile) -> bytes:
-    """Read an upload, refusing empty files and files over MAX_UPLOAD_BYTES."""
+def _check_upload_type(upload: UploadFile, modality: str):
+    """Refuse files whose extension or declared type isn't on the modality's allow-list."""
+    extensions, content_types = ALLOWED_UPLOADS[modality]
+    extension = os.path.splitext(os.path.basename(upload.filename or ""))[1].lower()
+    content_type = (upload.content_type or "").split(";")[0].strip().lower()
+    if extension not in extensions or content_type not in content_types:
+        allowed = ", ".join(sorted(e.lstrip(".").upper() for e in extensions))
+        raise HTTPException(status_code=415, detail=f"Unsupported {modality} file. Use {allowed}.")
+
+
+async def _read_upload(upload: UploadFile, modality: str) -> bytes:
+    """Read an upload, refusing other types, empty files and files over MAX_UPLOAD_BYTES."""
+    _check_upload_type(upload, modality)
     content = await upload.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File is too large")
+        raise HTTPException(status_code=413, detail=f"File is over {MAX_UPLOAD_BYTES / 1048576:g} MiB")
     if not content:
         raise HTTPException(status_code=400, detail="File is empty")
     return content
@@ -66,7 +103,7 @@ def _save_upload(upload: UploadFile, content: bytes) -> str:
     would overwrite each other. Only the extension is kept, so the analysers
     can still tell the format.
     """
-    suffix = os.path.splitext(os.path.basename(upload.filename or ""))[1][:10]
+    suffix = os.path.splitext(os.path.basename(upload.filename or ""))[1].lower()[:10]
     fd, path = tempfile.mkstemp(prefix="upload_", suffix=suffix)
     with os.fdopen(fd, "wb") as f:
         f.write(content)
@@ -79,12 +116,60 @@ def _cleanup(path: Optional[str]):
         os.remove(path)
 
 
+def _error(status: int, message: str) -> JSONResponse:
+    """Every error has the same shape: {"detail": "<message safe to show>"}."""
+    return JSONResponse(status_code=status, content={"detail": message})
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request: Request, exc: StarletteHTTPException):
+    detail = exc.detail if isinstance(exc.detail, str) else "Request failed"
+    return _error(exc.status_code, detail)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    # FastAPI's default body echoes the submitted input, which may be symptoms
+    fields = sorted({".".join(str(p) for p in e.get("loc", ())[1:]) or "body" for e in exc.errors()})
+    return _error(422, "Invalid request: check " + ", ".join(fields))
+
+
+@app.exception_handler(ModelUnavailableError)
+async def model_unavailable(request: Request, exc: ModelUnavailableError):
+    return _error(503, f"The {exc.modality} model is not installed on this server. "
+                       "Install the ML requirements and model weights to enable it.")
+
+
 @app.middleware("http")
 async def private_analysis_responses(request, call_next):
-    response = await call_next(request)
+    length = request.headers.get("content-length")
+    if request.method == "POST" and length and length.isdigit() and \
+            int(length) > MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD:
+        response = _error(413, f"Request is over {MAX_UPLOAD_BYTES / 1048576:g} MiB")
+    else:
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            # Type only: exception messages can contain submitted text and local paths
+            logger.error("Unhandled %s on %s %s", type(exc).__name__, request.method, request.url.path)
+            response = _error(500, "Internal server error")
     if request.url.path.startswith("/analyze") or request.url.path == "/history":
         response.headers["Cache-Control"] = "no-store"
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    if not request.url.path.startswith(DOCS_PATHS):
+        response.headers.setdefault("Content-Security-Policy", API_CSP)
     return response
+
+
+# Added last so it wraps the middleware above and early 413/500 replies carry CORS headers
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
 
 
 def _check_model_errors(results: dict):
@@ -144,7 +229,7 @@ def _to_response(results: dict) -> AnalysisResponse:
 @app.post("/analyze/image", response_model=AnalysisResponse)
 async def analyze_image(file: UploadFile = File(...)):
     """Analyze a single image file."""
-    content = await _read_upload(file)
+    content = await _read_upload(file, "image")
     path = _save_upload(file, content)
     try:
         results = ai_orchestrator.analyze_input(image_path=path)
@@ -156,7 +241,7 @@ async def analyze_image(file: UploadFile = File(...)):
 @app.post("/analyze/audio", response_model=AnalysisResponse)
 async def analyze_audio(file: UploadFile = File(...)):
     """Analyze a single audio file."""
-    content = await _read_upload(file)
+    content = await _read_upload(file, "audio")
     path = _save_upload(file, content)
     try:
         results = ai_orchestrator.analyze_input(audio_path=path)
@@ -168,7 +253,7 @@ async def analyze_audio(file: UploadFile = File(...)):
 @app.post("/analyze/video", response_model=AnalysisResponse)
 async def analyze_video(file: UploadFile = File(...)):
     """Analyze a single video file."""
-    content = await _read_upload(file)
+    content = await _read_upload(file, "video")
     path = _save_upload(file, content)
     try:
         results = ai_orchestrator.analyze_input(video_path=path)
@@ -213,11 +298,11 @@ async def analyze_input(
         if text and len(text) > MAX_TEXT_CHARS:
             raise HTTPException(status_code=413, detail=f"Text is over {MAX_TEXT_CHARS} characters")
         if image:
-            image_path = _save_upload(image, await _read_upload(image))
+            image_path = _save_upload(image, await _read_upload(image, "image"))
         if audio:
-            audio_path = _save_upload(audio, await _read_upload(audio))
+            audio_path = _save_upload(audio, await _read_upload(audio, "audio"))
         if video:
-            video_path = _save_upload(video, await _read_upload(video))
+            video_path = _save_upload(video, await _read_upload(video, "video"))
 
         results = ai_orchestrator.analyze_input(
             text=text,
@@ -227,10 +312,6 @@ async def analyze_input(
         )
         _check_model_errors(results)
         return results
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(status_code=500, detail="Analysis failed") from None
     finally:
         _cleanup(image_path)
         _cleanup(audio_path)

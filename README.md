@@ -26,7 +26,7 @@ npm ci
 npm run dev
 ```
 
-Open the UI at `http://localhost:3000`. The API defaults to `http://localhost:8000`. To change the API destination, set `VITE_API_URL` before starting Vite. Client-side environment values are public. Configure `ALLOWED_ORIGINS`, `MAX_UPLOAD_MB`, `HOST`, `PORT` and `RELOAD` in the backend process environment if needed.
+Open the UI at `http://localhost:5173`. The API defaults to `http://localhost:8000`. To change the API destination, set `VITE_API_URL` before starting Vite. Client-side environment values are public. Configure `ALLOWED_ORIGINS`, `MAX_UPLOAD_MB`, `HOST`, `PORT` and `RELOAD` in the backend process environment if needed.
 
 ## Try a sample
 
