@@ -1,9 +1,11 @@
 import torch
 import torchvision
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 import numpy as np
 from transformers import CLIPProcessor, CLIPModel
 from ultralytics import YOLO
+
+from .errors import InputDecodeError
 
 class VisionAnalyzer:
     def __init__(self):
@@ -15,29 +17,29 @@ class VisionAnalyzer:
         """
         Analyze medical images for abnormalities and conditions
         """
+        # Load and preprocess image
         try:
-            # Load and preprocess image
             image = Image.open(image_path)
-            
-            # Run CLIP analysis for general medical conditions
-            inputs = self.clip_processor(images=image, return_tensors="pt")
-            image_features = self.clip_model.get_image_features(**inputs)
-            
-            # Run YOLO for object detection and segmentation
-            results = self.yolo_model(image)
-            
-            # Combine results
-            analysis = {
-                "features": image_features.detach().numpy().tolist(),
-                "detections": results[0].boxes.data.tolist(),
-                "segmentation": results[0].masks.data.tolist() if results[0].masks else None
-            }
-            
-            return analysis
-            
-        except Exception as e:
-            return {"error": str(e)}
-            
+            image.load()
+        except (UnidentifiedImageError, ValueError, OSError) as exc:
+            raise InputDecodeError("image") from exc
+        
+        # Run CLIP analysis for general medical conditions
+        inputs = self.clip_processor(images=image, return_tensors="pt")
+        image_features = self.clip_model.get_image_features(**inputs)
+        
+        # Run YOLO for object detection and segmentation
+        results = self.yolo_model(image)
+        
+        # Combine results
+        analysis = {
+            "features": image_features.detach().numpy().tolist(),
+            "detections": results[0].boxes.data.tolist(),
+            "segmentation": results[0].masks.data.tolist() if results[0].masks else None
+        }
+        
+        return analysis
+
     def detect_skin_conditions(self, image_path):
         """
         Specialized analysis for skin conditions

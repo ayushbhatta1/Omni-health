@@ -4,6 +4,8 @@ import numpy as np
 from transformers import Wav2Vec2Processor, Wav2Vec2Model
 from scipy import signal
 
+from .errors import InputDecodeError
+
 TARGET_SAMPLE_RATE = 16000  # wav2vec2 was trained on 16 kHz mono
 MAX_SECONDS = 60
 
@@ -39,6 +41,20 @@ def preprocess_audio(audio: np.ndarray, sample_rate: int):
     return np.asarray(audio[: MAX_SECONDS * TARGET_SAMPLE_RATE], dtype=np.float32), truncated
 
 
+def decode_audio(audio_path):
+    """Decode a little past the cap, so longer files can be reported as truncated.
+    Raises InputDecodeError for files that aren't decodable audio."""
+    import librosa
+    from audioread.exceptions import DecodeError
+    try:
+        waveform, sample_rate = librosa.load(audio_path, sr=None, mono=False, duration=MAX_SECONDS + 1)
+    except (RuntimeError, ValueError, EOFError, OSError, DecodeError) as exc:
+        raise InputDecodeError("audio") from exc
+    if waveform.size == 0:
+        raise InputDecodeError("audio")
+    return waveform, sample_rate
+
+
 class AudioAnalyzer:
     def __init__(self):
         self.wav2vec_processor = Wav2Vec2Processor.from_pretrained("facebook/wav2vec2-base-960h")
@@ -48,30 +64,24 @@ class AudioAnalyzer:
         """
         Analyze audio for medical conditions
         """
-        try:
-            # Load audio (a little past the cap, so longer files can be reported as truncated)
-            import librosa
-            waveform, sample_rate = librosa.load(audio_path, sr=None, mono=False,
-                                                 duration=MAX_SECONDS + 1)
-            audio, truncated = preprocess_audio(waveform, sample_rate)
-            
-            # Process audio
-            inputs = self.wav2vec_processor(audio, sampling_rate=TARGET_SAMPLE_RATE, return_tensors="pt")
-            features = self.wav2vec_model(**inputs).last_hidden_state
-            
-            # Extract features
-            analysis = {
-                "features": features.detach().numpy().tolist(),
-                "sample_rate": TARGET_SAMPLE_RATE,
-                "duration": audio.shape[0] / TARGET_SAMPLE_RATE,
-                "truncated": truncated,
-            }
-            
-            return analysis
-            
-        except Exception as e:
-            return {"error": str(e)}
-            
+        # Load audio (a little past the cap, so longer files can be reported as truncated)
+        waveform, sample_rate = decode_audio(audio_path)
+        audio, truncated = preprocess_audio(waveform, sample_rate)
+        
+        # Process audio
+        inputs = self.wav2vec_processor(audio, sampling_rate=TARGET_SAMPLE_RATE, return_tensors="pt")
+        features = self.wav2vec_model(**inputs).last_hidden_state
+        
+        # Extract features
+        analysis = {
+            "features": features.detach().numpy().tolist(),
+            "sample_rate": TARGET_SAMPLE_RATE,
+            "duration": audio.shape[0] / TARGET_SAMPLE_RATE,
+            "truncated": truncated,
+        }
+        
+        return analysis
+
     def analyze_breathing(self, audio_path):
         """
         Analyze breathing patterns

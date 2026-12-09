@@ -144,3 +144,70 @@ def test_audio_preprocess_truncates_at_60_seconds(audio_module):
     assert truncated
     assert audio.shape[0] == 60 * 16000
 
+
+
+def test_video_that_cannot_be_opened_raises_decode_error(monkeypatch):
+    from app.ai_models.errors import InputDecodeError
+    fakes = _fake_video_modules(n_frames=10, fps=30.0)
+    fakes["cv2"].VideoCapture.isOpened = lambda self: False
+    video = _import_fresh(monkeypatch, "video", fakes)
+    with pytest.raises(InputDecodeError):
+        video.VideoAnalyzer().analyze_video("broken.mp4")
+
+
+def test_video_with_no_frames_raises_decode_error(monkeypatch):
+    from app.ai_models.errors import InputDecodeError
+    video = _import_fresh(monkeypatch, "video", _fake_video_modules(n_frames=0, fps=30.0))
+    with pytest.raises(InputDecodeError):
+        video.VideoAnalyzer().analyze_video("empty.mp4")
+
+
+def test_video_model_bug_is_not_a_decode_error(monkeypatch):
+    from app.ai_models.errors import InputDecodeError
+    fakes = _fake_video_modules(n_frames=10, fps=30.0)
+    video = _import_fresh(monkeypatch, "video", fakes)
+    analyzer = video.VideoAnalyzer()
+    analyzer.yolo_model = lambda frame, **kw: (_ for _ in ()).throw(RuntimeError("bug"))
+    with pytest.raises(RuntimeError) as excinfo:
+        analyzer.analyze_video("clip.mp4")
+    assert not isinstance(excinfo.value, InputDecodeError)
+
+
+def test_audio_garbage_raises_decode_error(audio_module, tmp_path):
+    pytest.importorskip("librosa")
+    from app.ai_models.errors import InputDecodeError
+    path = tmp_path / "noise.wav"
+    path.write_bytes(b"RIFF" + os.urandom(64))
+    with pytest.raises(InputDecodeError):
+        audio_module.decode_audio(str(path))
+
+
+def _fake_vision_modules():
+    transformers = types.ModuleType("transformers")
+    loaded = {}
+
+    class Loader:
+        @classmethod
+        def from_pretrained(cls, name, **kwargs):
+            loaded[(cls.__name__, name)] = kwargs
+            return cls()
+    transformers.CLIPModel = type("CLIPModel", (Loader,), {})
+    transformers.CLIPProcessor = type("CLIPProcessor", (Loader,), {})
+    ultralytics = types.ModuleType("ultralytics")
+    ultralytics.YOLO = FakeYOLO
+    fakes = {"transformers": transformers, "ultralytics": ultralytics}
+    for name in ("torch", "torchvision"):
+        fakes.setdefault(name, sys.modules.get(name) or types.ModuleType(name))
+    fakes["numpy"] = sys.modules.get("numpy") or types.ModuleType("numpy")
+    return fakes, loaded
+
+
+def test_image_garbage_raises_decode_error(monkeypatch, tmp_path):
+    pytest.importorskip("PIL")
+    from app.ai_models.errors import InputDecodeError
+    fakes, _ = _fake_vision_modules()
+    vision = _import_fresh(monkeypatch, "vision", fakes)
+    path = tmp_path / "x.png"
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 10)
+    with pytest.raises(InputDecodeError):
+        vision.VisionAnalyzer().analyze_image(str(path))
