@@ -1,3 +1,5 @@
+import threading
+
 import torch
 import torchvision
 from PIL import Image, UnidentifiedImageError
@@ -16,6 +18,7 @@ class VisionAnalyzer:
         self.clip_model = CLIPModel.from_pretrained("openai/clip-vit-base-patch32")
         self.clip_processor = CLIPProcessor.from_pretrained("openai/clip-vit-base-patch32")
         self.yolo_model = YOLO(str(YOLO_WEIGHTS))
+        self._yolo_lock = threading.Lock()  # the model is shared across request threads
         
     def analyze_image(self, image_path):
         """
@@ -33,7 +36,8 @@ class VisionAnalyzer:
         image_features = self.clip_model.get_image_features(**inputs)
         
         # Run YOLO for object detection and segmentation
-        results = self.yolo_model(image, verbose=False)
+        with self._yolo_lock:
+            results = self.yolo_model(image, verbose=False)
         
         # Combine results
         analysis = {

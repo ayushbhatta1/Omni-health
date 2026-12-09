@@ -1,8 +1,8 @@
 from typing import Dict, List, Union
 from functools import cached_property
 import importlib
-
 import logging
+import threading
 
 from .errors import ModelUnavailableError
 
@@ -27,21 +27,32 @@ def _load(modality: str, module: str, cls: str):
 class AIOrchestrator:
     """Load a modality's dependencies and weights when it is first requested."""
 
+    def __init__(self):
+        # One lock per analyzer, so concurrent first requests load each model once
+        self._load_locks = {name: threading.Lock() for name in
+                            ("vision_analyzer", "audio_analyzer", "video_analyzer", "text_analyzer")}
+
+    def _load_once(self, attr: str, modality: str, module: str, cls: str):
+        with self._load_locks[attr]:
+            if attr in self.__dict__:  # another thread loaded it while we waited
+                return self.__dict__[attr]
+            return _load(modality, module, cls)
+
     @cached_property
     def vision_analyzer(self):
-        return _load("image", ".vision", "VisionAnalyzer")
+        return self._load_once("vision_analyzer", "image", ".vision", "VisionAnalyzer")
 
     @cached_property
     def audio_analyzer(self):
-        return _load("audio", ".audio", "AudioAnalyzer")
+        return self._load_once("audio_analyzer", "audio", ".audio", "AudioAnalyzer")
 
     @cached_property
     def video_analyzer(self):
-        return _load("video", ".video", "VideoAnalyzer")
+        return self._load_once("video_analyzer", "video", ".video", "VideoAnalyzer")
 
     @cached_property
     def text_analyzer(self):
-        return _load("text", ".text", "TextAnalyzer")
+        return self._load_once("text_analyzer", "text", ".text", "TextAnalyzer")
 
     def analyze_input(self, 
                      text: str = None,
