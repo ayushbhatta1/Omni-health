@@ -9,23 +9,23 @@ def download_models():
     """
     print("Downloading model weights...")
     
-    # Create models directory
-    os.makedirs("models", exist_ok=True)
-    
+    # Weights go to the default Hugging Face cache, which is where the analyzers
+    # in app/ai_models load them from. Run from the repository root so that
+    # yolov8n.pt lands where the analyzers look for it.
     # Download CLIP model
     print("Downloading CLIP model...")
-    CLIPModel.from_pretrained("openai/clip-vit-base-patch32", cache_dir="models")
-    CLIPProcessor.from_pretrained("openai/clip-vit-base-patch32", cache_dir="models")
+    CLIPModel.from_pretrained("openai/clip-vit-base-patch32")
+    CLIPProcessor.from_pretrained("openai/clip-vit-base-patch32")
     
     # Download Wav2Vec2 model
     print("Downloading Wav2Vec2 model...")
-    Wav2Vec2Model.from_pretrained("facebook/wav2vec2-base-960h", cache_dir="models")
-    Wav2Vec2Processor.from_pretrained("facebook/wav2vec2-base-960h", cache_dir="models")
+    Wav2Vec2Model.from_pretrained("facebook/wav2vec2-base-960h")
+    Wav2Vec2Processor.from_pretrained("facebook/wav2vec2-base-960h")
     
     # Download BioClinicalBERT model
     print("Downloading BioClinicalBERT model...")
-    AutoModelForSequenceClassification.from_pretrained("emilyalsentzer/Bio_ClinicalBERT", cache_dir="models")
-    AutoTokenizer.from_pretrained("emilyalsentzer/Bio_ClinicalBERT", cache_dir="models")
+    AutoModelForSequenceClassification.from_pretrained("emilyalsentzer/Bio_ClinicalBERT")
+    AutoTokenizer.from_pretrained("emilyalsentzer/Bio_ClinicalBERT")
     
     # Download YOLOv8 model
     print("Downloading YOLOv8 model...")

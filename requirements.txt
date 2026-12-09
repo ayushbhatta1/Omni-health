@@ -1,3 +1,6 @@
+# Full runtime: web stack + ML extras. Needs Python 3.10-3.12: numpy 1.26.2,
+# scipy 1.11.4 and mediapipe 0.10.9 have no wheels for Python 3.13.
+# The API and tests alone only need requirements-web.txt / requirements-test.txt.
 -r requirements-web.txt
 transformers==4.35.2
 Pillow==11.2.1

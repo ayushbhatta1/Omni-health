@@ -1,61 +1,90 @@
 # Omni Health Lab
 
-A local research prototype for exploring how text, images, audio and video pass through a multimodal processing API. The React workspace accepts synthetic or de-identified samples and displays a compact processing summary. The models have no established diagnostic accuracy. Use the project for engineering demonstrations and keep patient information out of it.
+A local research prototype for exploring how text, images, audio and video pass through a multimodal processing API. The React workspace accepts synthetic or de-identified samples and displays a compact processing summary. The models have no established diagnostic accuracy and nothing it returns is a diagnosis. Use the project for engineering demonstrations and keep patient information out of it.
 
 ## Architecture
 
-React, TypeScript, Vite and Chakra UI provide the sample intake and results screens. FastAPI validates the request, writes a temporary file for media and calls a Python orchestrator. Its adapters use Transformers, PyTorch, YOLO and MediaPipe. The temporary upload is removed after processing. The app has no accounts, database or persistent history.
-
-## Local setup
-
-Use Python 3.11 for the pinned ML dependencies and Node 22.12 or later for the frontend. Install the size-intensive ML packages and weights on a machine with enough storage. Each modality loads its dependencies and weights on first use. For a lightweight API startup, install `requirements-web.txt` in its own environment and run `python -m app.main`. The health and history routes work without model packages. CI and the full runtime share the same web dependency file.
-
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python scripts/download_models.py
-python -m app.main
-```
-
-In a second terminal:
-
-```bash
-cd frontend
-npm ci
-npm run dev
-```
-
-Open the UI at `http://localhost:5173`. The API defaults to `http://localhost:8000`. To change the API destination, set `VITE_API_URL` before starting Vite. Client-side environment values are public. Configure `ALLOWED_ORIGINS`, `MAX_UPLOAD_MB`, `HOST`, `PORT` and `RELOAD` in the backend process environment if needed.
-
-## Try a sample
-
-Choose an input type, enter fictional text or select a sample file, then click **Analyze sample**. The UI accepts files up to 10 MiB and text up to 5,000 characters. You can also call the JSON endpoint directly:
-
-```bash
-curl -X POST http://localhost:8000/analyze/text -H 'Content-Type: application/json' -d '{"text":"Fictional sample for a software test"}'
-```
+- **Frontend** (`frontend/`): React, TypeScript and Vite with plain CSS (no UI kit). Home, Analysis (four input modes) and History pages; Analysis and History are lazy-loaded. Colour tokens live in `src/styles/tokens.css`, with light and dark themes. `src/services/api.ts` is the only code that talks to the API.
+- **API** (`app/main.py`): FastAPI. Validates input (size limits, per-modality upload allow-lists), runs the red-flag guard in `app/safety.py`, calls the orchestrator, and turns raw output into a compact summary with a `disclaimer`. It also sets CORS, security headers, `Cache-Control: no-store` on analysis routes, and one JSON error shape (`{"detail": "..."}`).
+- **Models** (`app/ai_models/`): `AIOrchestrator` imports each analyzer on first use, so the API starts without torch. Text uses Bio_ClinicalBERT with an untrained classification head, images CLIP and YOLOv8n, audio wav2vec2, video MediaPipe and YOLOv8n. If a modality's packages or weights are missing, that endpoint returns 503 with a clear message. The diagnosis, confidence and recommendation steps are empty placeholders.
+- `app/services/` holds older, unused analysis services that are not wired into the API.
 
 | Endpoint | Input or response |
 | --- | --- |
-| POST /analyze/text | JSON object with a text field |
-| POST /analyze/image, /analyze/audio, /analyze/video | Multipart file named file. Returns a compact summary |
+| POST /analyze/text | JSON `{"text": "..."}`, up to 5,000 characters |
+| POST /analyze/image, /analyze/audio, /analyze/video | Multipart file named `file`. Image: PNG, JPEG, GIF. Audio: MP3, WAV, OGG, M4A. Video: MP4, MOV, AVI, WebM. Returns a compact summary |
 | POST /analyze | Multipart text, image, audio or video. Returns raw research output, potentially including embeddings and landmarks |
 | GET /health | Process health |
 | GET /history | Empty list. There is no record store |
 
-## Verification
+Errors: 400 empty input, 413 too large, 415 unsupported file type, 422 invalid request or input the analyzer could not process, 503 model not installed, 500 internal error (generic message only).
 
-The API tests exercise validation, temporary file cleanup, private error handling and summary generation using a substitute orchestrator. They do not evaluate the models.
+## Setup
+
+### Backend (web only)
+
+The API, the red-flag guard and the tests run without any ML packages. Python 3.12 or 3.13:
 
 ```bash
-python -m pip install -r requirements-test.txt
-python -m pytest -q tests
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-web.txt
+python -m app.main
+```
+
+Without the ML extras every analysis endpoint returns 503, except red-flag text, which still gets the urgent-help message.
+
+### ML extras
+
+`requirements.txt` adds Transformers, PyTorch, Ultralytics, MediaPipe, OpenCV and librosa. Its pins (numpy 1.26.2, scipy 1.11.4, mediapipe 0.10.9) need **Python 3.10 to 3.12**; they do not install on 3.13. They need several GB of disk.
+
+```bash
+python3.12 -m venv .venv-ml
+source .venv-ml/bin/activate
+pip install -r requirements.txt
+python scripts/download_models.py   # run from the repository root
+HF_HUB_OFFLINE=1 python -m app.main
+```
+
+`download_models.py` fills the default Hugging Face cache and puts `yolov8n.pt` in the current directory, which is where the analyzers load them from. Without it, weights download on first use. After downloading, `HF_HUB_OFFLINE=1` keeps Transformers from going online. Model weights are gitignored; never commit them.
+
+### Frontend
+
+Node 20.19+ or 22.12+:
+
+```bash
 cd frontend
 npm ci
-npx tsc -p tsconfig.app.json --noEmit
+npm run dev        # http://localhost:5173
+```
+
+`npm run build` then `npm run preview` serves the production build on http://localhost:4173.
+
+### Environment variables
+
+See `.env.example` and `frontend/.env.example`. The backend reads these from the process environment (it does not load `.env` files):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:4173` | Comma-separated CORS origins. `*` is ignored |
+| `MAX_UPLOAD_MB` | `10` | Upload size limit |
+| `HOST` / `PORT` | `127.0.0.1` / `8000` | Bind address for `python -m app.main` |
+| `RELOAD` | `true` | Uvicorn auto-reload |
+| `VITE_API_URL` (frontend) | `http://localhost:8000` | API base URL. Public in the bundle; never put secrets in it |
+
+## Tests and checks
+
+```bash
+pip install -r requirements-test.txt
+python -m pytest -q tests
+
+cd frontend
+npm run typecheck        # tsc for the app and the Vite config
+npm run check:contrast   # WCAG AA contrast for every colour pair, both themes
 npm run build
 ```
+
+The API tests use a substitute orchestrator, so they need no ML packages. They cover validation, upload limits and types, temp-file cleanup, CORS, security headers, error bodies, the 503 path, the disclaimer and the red-flag guard. They do not evaluate the models. CI (`.github/workflows/tests.yml`) runs the same checks on Python 3.12 and Node 22.
 
 The mobile browser smoke check covers all four input modes using a built frontend and stubbed API. From the frontend directory, install Python Playwright, run `python -m playwright install chromium`, then run `python qa/smoke.py`. Set `CHROMIUM_PATH` to use a locally installed Chromium executable.
 
@@ -77,5 +106,7 @@ The mobile browser smoke check covers all four input modes using a built fronten
 ## Limitations
 
 The text classifier has an untrained classification head and symptom extraction is incomplete. General image, pose and audio features do not establish clinical findings. The UI omits raw vectors and confidence percentages. The legacy combined endpoint returns research data and should run only in a trusted environment. Analysis responses request no HTTP caching. Hosts, proxies and clients can have their own storage and logging policies.
+
+Upload checks compare the file extension and the declared content type against an allow-list; they do not inspect file contents, so the media decoders still see untrusted bytes. `frontend/package.json` still lists Chakra UI, MUI, axios and other packages that the redesigned UI no longer imports; removing them needs a lockfile refresh with network access.
 
 The development API is unauthenticated and loads large models. Keep it bound to loopback. A shared deployment would need authentication, quotas, media processing resource limits, independent dependency review and privacy review. A model-backed smoke test with synthetic inputs and reproducible weight versions is the next validation milestone.
