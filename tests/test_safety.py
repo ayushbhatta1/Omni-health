@@ -31,6 +31,30 @@ from app import safety  # noqa: E402
     "she passed out and is not waking up",
     "  MY   CHEST\tHURTS  ",
     "ＣＨＥＳＴ ＰＡＩＮ",  # full-width "CHEST PAIN"
+    "I can't feel my left arm",
+    "I cannot feel my legs",
+    "my face went numb",
+    "my arm is numb",
+    "my leg feels numb",
+    "he is coughing up blood",
+    "I coughed up blood this morning",
+    "she is vomiting blood",
+    "I've been throwing up blood",
+    "she fainted at work",
+    "keeps fainting",
+    "he collapsed in the kitchen",
+    "my toddler is choking",
+    "I'm having a hard time breathing",
+    "I can't catch my breath",
+    "I have a tight chest",
+    "tightness in my chest",
+    "my chest feels tight",
+    "my chest is tight",
+    "his lips are turning blue",
+    "her face is turning blue",
+    "worst headache of my life",
+    "the worst headache I've ever had",
+    "I took too many pills",
 ])
 def test_emergency_phrases_flag(text):
     assert safety.urgent_message(text) == safety.EMERGENCY_MESSAGE
@@ -42,6 +66,8 @@ def test_emergency_phrases_flag(text):
     "I want to die",
     "I want to kill myself",
     "I feel suicidal",
+    "I just want to end it all",
+    "there's no reason to live",
 ])
 def test_crisis_phrases_flag(text):
     assert safety.CRISIS_MESSAGE in safety.urgent_message(text)
@@ -52,6 +78,8 @@ def test_crisis_phrases_flag(text):
     ("I can{}t breathe", "EMERGENCY_MESSAGE"),
     ("it won{}t stop bleeding", "EMERGENCY_MESSAGE"),
     ("I don{}t want to live", "CRISIS_MESSAGE"),
+    ("I can{}t feel my hand", "EMERGENCY_MESSAGE"),
+    ("I can{}t catch my breath", "EMERGENCY_MESSAGE"),
 ])
 def test_apostrophe_variants(apostrophe, template, expected):
     message = safety.urgent_message(template.format(apostrophe))
@@ -66,6 +94,11 @@ def test_apostrophe_variants(apostrophe, template, expected):
     "a small bruise on my knee",
     "breathing exercises help me relax",
     "headache after a long shift",
+    "mild headache",
+    "a mild headache since this morning",
+    "slight cough with clear phlegm",
+    "I feel tired after work",
+    "no chest tightness",
 ])
 def test_non_urgent_text_is_not_flagged(text):
     assert safety.urgent_message(text) is None

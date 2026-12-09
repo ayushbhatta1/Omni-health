@@ -48,14 +48,27 @@ _EMERGENCY = re.compile(r"""\b(
     unconscious | unresponsive | passed\s+out | lost\s+consciousness |
     (won'?t|will\s+not)\s+wake\s+up | not\s+waking(\s+up)? |
     anaphyla\w* | throat\s+(is\s+)?(closing|swelling|swollen) | swollen\s+(throat|tongue) |
-    tongue\s+(is\s+)?swelling | severe\s+allergic\s+reaction | overdos\w*
+    tongue\s+(is\s+)?swelling | severe\s+allergic\s+reaction | overdos\w* |
+    (can'?t|cannot|can\s+not|couldn'?t|could\s+not)\s+feel\s+my\s+\w+ |
+    \w+\s+(went|is|feels|felt|has\s+gone|going)\s+numb |
+    (cough(ed|ing|s)?|vomit(ed|ing|s)?|throw(ing|s)?\s+up|threw\s+up|spit(ting)?\s+up)
+        \s+(up\s+)?blood |
+    faint(ed|ing) | collaps(ed|ing|es) | chok(ing|ed|es) |
+    (hard|difficult)\s+time\s+breathing |
+    (can'?t|cannot|can\s+not|couldn'?t|could\s+not)\s+catch\s+(my|his|her|their)\s+breath |
+    tight\s+chest | tightness\s+in\s+(my|the|his|her|their)\s+chest |
+    chest\s+(feels|is)\s+(so\s+|very\s+|really\s+)?tight |
+    (lips|face|skin)\s+(is\s+|are\s+)?(turning|turned|going)\s+blue |
+    worst\s+headache | took\s+too\s+many\s+(pills|tablets) |
+    (taken|swallowed)\s+too\s+many\s+(pills|tablets)
 )\b""", re.VERBOSE)
 
 _CRISIS = re.compile(r"""\b(
     suicid\w* | kill(ing)?\s+myself | end(ing)?\s+my\s+(own\s+)?life | take\s+my\s+(own\s+)?life |
     want\s+to\s+die | better\s+off\s+dead | self[\s-]?harm\w* | hurt(ing)?\s+myself |
     harm(ing)?\s+myself | cut(ting)?\s+myself |
-    (don'?t|do\s+not|no\s+longer)\s+want\s+to\s+(live|be\s+alive)
+    (don'?t|do\s+not|no\s+longer)\s+want\s+to\s+(live|be\s+alive) |
+    end\s+it\s+all | no\s+reason\s+to\s+live
 )\b""", re.VERBOSE)
 
 _QUOTES = str.maketrans({"\u2019": "'", "\u2018": "'", "\u02bc": "'", "\uff07": "'",
