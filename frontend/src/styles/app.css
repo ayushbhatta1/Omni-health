@@ -123,7 +123,7 @@ a:hover { color: var(--primary-hover); }
 .field [aria-invalid='true'] { border-color: var(--danger); border-width: 2px; }
 .field__help { color: var(--text-muted); font-size: 0.95rem; margin: 0; }
 .field__error { color: var(--danger); font-weight: 600; margin: 0; }
-.form .button { justify-self: start; }
+.form__actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 
 /* Notices and states */
 .privacy { background: var(--info-surface); color: var(--info-text); border-radius: 10px; padding: 0.9rem 1rem; }

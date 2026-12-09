@@ -33,7 +33,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(API_URL + path, init);
-  } catch {
+  } catch (err) {
+    if (init?.signal?.aborted) throw err;
     throw new ApiError('network', `Can't reach the analysis API at ${API_URL}. Check that it is running.`);
   }
   if (response.ok) return (await response.json()) as T;
@@ -55,19 +56,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   throw new ApiError('server', 'The API hit an internal error. Try again later.', response.status);
 }
 
-const upload = (path: string) => (file: File) => {
+const upload = (path: string) => (file: File, signal?: AbortSignal) => {
   const body = new FormData();
   body.append('file', file);
-  return request<AnalysisResponse>(path, { method: 'POST', body });
+  return request<AnalysisResponse>(path, { method: 'POST', body, signal });
 };
 
 export const analyzeImage = upload('/analyze/image');
 export const analyzeAudio = upload('/analyze/audio');
 export const analyzeVideo = upload('/analyze/video');
 
-export const analyzeText = (text: string) =>
+export const analyzeText = (text: string, signal?: AbortSignal) =>
   request<AnalysisResponse>('/analyze/text', {
     method: 'POST',
+    signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text }),
   });

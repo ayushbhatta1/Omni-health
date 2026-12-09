@@ -1,11 +1,13 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AnalysisResult } from '../components/AnalysisResult';
-import { ApiErrorMessage, Loading } from '../components/StatusMessage';
+import { AnalysisResult, ClinicalNotice } from '../components/AnalysisResult';
+import { ApiErrorMessage, Loading, StatusMessage } from '../components/StatusMessage';
 import { analyzeImage, analyzeAudio, analyzeVideo, analyzeText, ApiError, type AnalysisResponse } from '../services/api';
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_CHARS = 5000;
+// Mirrors app/safety.py DISCLAIMER so the notice shows before anything is sent
+const NOTICE = 'This is an informational screening aid for research use, not a diagnosis. It has no established clinical accuracy. For any health concern, talk to a doctor or other qualified clinician.';
 const media = {
   image: { accept: '.png,.jpg,.jpeg,.gif,image/png,image/jpeg,image/gif', formats: 'PNG, JPEG or GIF', send: analyzeImage },
   audio: { accept: '.mp3,.wav,.ogg,.m4a,audio/mpeg,audio/wav,audio/ogg,audio/mp4', formats: 'MP3, WAV, OGG or M4A', send: analyzeAudio },
@@ -20,13 +22,19 @@ function Intake({ mode }: { mode: Mode }) {
   const [file, setFile] = useState<File | null>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
   const [fieldError, setFieldError] = useState('');
   const [apiError, setApiError] = useState<ApiError | null>(null);
   const [result, setResult] = useState<AnalysisResponse | null>(null);
-  const ready = mode === 'text' ? Boolean(text.trim()) : Boolean(file);
+  const controller = useRef<AbortController | null>(null);
+  const overLimit = mode === 'text' && text.length > MAX_CHARS;
+  const ready = mode === 'text' ? Boolean(text.trim()) && !overLimit : Boolean(file);
+
+  // Stop an in-flight request when the user leaves the page or switches input type
+  useEffect(() => () => controller.current?.abort(), []);
 
   function reset() {
-    setResult(null); setApiError(null); setFieldError('');
+    setResult(null); setApiError(null); setFieldError(''); setCancelled(false);
   }
 
   async function submit(event?: FormEvent) {
@@ -37,46 +45,76 @@ function Intake({ mode }: { mode: Mode }) {
       setFieldError('Choose a file that is not empty and is at most 10 MiB.');
       return;
     }
+    const abort = new AbortController();
+    controller.current = abort;
     setBusy(true);
     try {
-      setResult(mode === 'text' ? await analyzeText(text.trim()) : await media[mode].send(file!));
+      const response = mode === 'text'
+        ? await analyzeText(text.trim(), abort.signal)
+        : await media[mode].send(file!, abort.signal);
+      setResult(response);
     } catch (err) {
+      if (abort.signal.aborted) return;
       const error = err instanceof ApiError ? err : new ApiError('server', 'The request failed. Try again.');
       // Problems with the input itself belong next to the field
       if (error.kind === 'rejected') setFieldError(error.message); else setApiError(error);
     } finally {
+      if (controller.current === abort) controller.current = null;
       setBusy(false);
     }
   }
 
-  const help = mode === 'text' ? `${text.length} / ${MAX_CHARS} characters` : `${media[mode].formats}, up to 10 MiB`;
-  const describedBy = `${id}-help` + (fieldError ? ` ${id}-error` : '');
+  function cancel() {
+    controller.current?.abort();
+    setCancelled(true);
+  }
+
+  const help = mode === 'text'
+    ? `${text.length} / ${MAX_CHARS} characters` + (overLimit ? ` (${text.length - MAX_CHARS} over the limit)` : '')
+    : `${media[mode].formats}, up to 10 MiB`;
+  const hint = mode === 'text'
+    ? (overLimit ? `Shorten the description to ${MAX_CHARS} characters or fewer to analyze it.` : 'Enter a description to analyze it.')
+    : `Choose a ${mode} file to analyze it.`;
+  const describedBy = `${id}-privacy ${id}-help` + (fieldError ? ` ${id}-error` : '');
 
   return (
     <>
+      <ClinicalNotice text={NOTICE} />
       <form className="card form" onSubmit={submit} noValidate aria-busy={busy}>
         <div className="field">
           <label htmlFor={`${id}-input`}>
             {mode === 'text' ? 'Synthetic symptom description' : `Sample ${mode} file`}
           </label>
+          <div id={`${id}-privacy`} className="privacy">
+            <p><strong>What happens to your input:</strong> it is sent only to the configured API. Text is processed in
+              memory; files are written to a temporary file and deleted as soon as processing ends. The API keeps no
+              history, database or logs of what you submit, and this page forgets the result when you leave or reload it.
+              Only your theme choice is saved in this browser.</p>
+          </div>
           {mode === 'text' ? (
-            <textarea id={`${id}-input`} rows={6} value={text} maxLength={MAX_CHARS} required disabled={busy}
-              aria-describedby={describedBy} aria-invalid={fieldError ? true : undefined}
+            <textarea id={`${id}-input`} rows={6} value={text} required disabled={busy}
+              aria-describedby={describedBy} aria-invalid={fieldError || overLimit ? true : undefined}
               onChange={event => { setText(event.target.value); reset(); }} />
           ) : (
             <input id={`${id}-input`} type="file" accept={media[mode].accept} required disabled={busy}
               aria-describedby={describedBy} aria-invalid={fieldError ? true : undefined}
               onChange={event => { setFile(event.target.files?.[0] ?? null); reset(); }} />
           )}
-          <p id={`${id}-help`} className="field__help">{help}</p>
+          <p id={`${id}-help`} className={overLimit ? 'field__error' : 'field__help'}>{help}</p>
           {fieldError && <p id={`${id}-error`} className="field__error" role="alert">{fieldError}</p>}
         </div>
-        <button type="submit" className="button" disabled={!ready || busy}>
-          {busy ? 'Processing sample…' : 'Analyze sample'}
-        </button>
+        <div className="form__actions">
+          <button type="submit" className="button" disabled={!ready || busy}
+            aria-describedby={!ready && !busy ? `${id}-hint` : undefined}>
+            {busy ? 'Processing sample…' : 'Analyze sample'}
+          </button>
+          {busy && <button type="button" className="button button--secondary" onClick={cancel}>Cancel</button>}
+        </div>
+        {!ready && !busy && <p id={`${id}-hint`} className="field__help">{hint}</p>}
       </form>
-      <div className="results-region" aria-live="polite">
+      <div className="results-region" aria-live={result?.urgent ? undefined : 'polite'}>
         {busy && <Loading label="Processing sample. Large models can take a while on first use." />}
+        {cancelled && !busy && <StatusMessage title="Analysis cancelled"><p>Nothing was shown. You can analyze again.</p></StatusMessage>}
         {apiError && <ApiErrorMessage error={apiError} onRetry={() => void submit()} />}
         {result && <AnalysisResult result={result} />}
       </div>
@@ -91,12 +129,6 @@ export default function Analysis() {
     <div className="container page page--narrow">
       <h1>Sample analysis</h1>
       <p className="lead">Use synthetic or de-identified samples only.</p>
-      <div className="privacy">
-        <p><strong>What happens to your input:</strong> it is sent only to the configured API. Text is processed in
-          memory; files are written to a temporary file and deleted as soon as processing ends. The API keeps no
-          history, database or logs of what you submit, and this page forgets the result when you leave or reload it.
-          Only your theme choice is saved in this browser.</p>
-      </div>
       <nav aria-label="Input type">
         <ul className="segmented">
           {modes.map(value => (
