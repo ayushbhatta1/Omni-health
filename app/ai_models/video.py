@@ -36,7 +36,7 @@ class VideoAnalyzer:
         self.mp_face = mp.solutions.face_mesh
         self.yolo_model = YOLO(str(YOLO_WEIGHTS))
         self._yolo_lock = threading.Lock()
-        
+
     def analyze_video(self, video_path):
         """
         Analyze video for medical conditions.
@@ -113,10 +113,10 @@ class VideoAnalyzer:
                 ret, frame = cap.read()
                 if not ret:
                     break
-                    
+
                 # Convert to RGB for MediaPipe
                 rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                
+
                 # Analyze pose for gait
                 pose_results = pose.process(rgb_frame)
                 if pose_results.pose_landmarks:
@@ -124,12 +124,12 @@ class VideoAnalyzer:
 
             cap.release()
             pose.close()
-            
+
             return {"status": "success", "gait_patterns": gait_data}
-            
+
         except Exception as e:
             return {"error": str(e)}
-            
+
     def analyze_facial_movements(self, video_path):
         """
         Analyze facial movements for neurological conditions
@@ -143,10 +143,10 @@ class VideoAnalyzer:
                 ret, frame = cap.read()
                 if not ret:
                     break
-                    
+
                 # Convert to RGB for MediaPipe
                 rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                
+
                 # Analyze face
                 face_results = face.process(rgb_frame)
                 if face_results.multi_face_landmarks:
@@ -154,8 +154,8 @@ class VideoAnalyzer:
 
             cap.release()
             face.close()
-            
+
             return {"status": "success", "facial_patterns": facial_data}
-            
+
         except Exception as e:
-            return {"error": str(e)} 
+            return {"error": str(e)}

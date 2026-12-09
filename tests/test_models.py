@@ -257,8 +257,10 @@ def test_yolo_runs_quietly(monkeypatch, tmp_path):
     vision = _import_fresh(monkeypatch, "vision", fakes)
     analyzer = vision.VisionAnalyzer()
     analyzer.clip_processor = lambda **kw: {}
-    analyzer.clip_model = types.SimpleNamespace(get_image_features=lambda **kw: types.SimpleNamespace(
-        detach=lambda: types.SimpleNamespace(numpy=lambda: types.SimpleNamespace(tolist=lambda: [[0.0]]))))
+    features = types.SimpleNamespace(tolist=lambda: [[0.0]])
+    tensor = types.SimpleNamespace(
+        detach=lambda: types.SimpleNamespace(numpy=lambda: features))
+    analyzer.clip_model = types.SimpleNamespace(get_image_features=lambda **kw: tensor)
     path = tmp_path / "a.png"
     pil.new("RGB", (4, 4)).save(path)
     analyzer.analyze_image(str(path))
@@ -293,7 +295,8 @@ def test_concurrent_first_calls_load_each_model_once(monkeypatch):
     import threading
     import time
     spec = importlib.util.spec_from_file_location(
-        "app.ai_models._orchestrator_lock_test", os.path.join(ROOT, "app", "ai_models", "orchestrator.py"))
+        "app.ai_models._orchestrator_lock_test",
+        os.path.join(ROOT, "app", "ai_models", "orchestrator.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     loads = []
@@ -325,7 +328,8 @@ def _png_header(width, height):
     import zlib
 
     def chunk(kind, data):
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+        crc = struct.pack(">I", zlib.crc32(kind + data))
+        return struct.pack(">I", len(data)) + kind + data + crc
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
             + chunk(b"IDAT", zlib.compress(b"\x00" * 16)) + chunk(b"IEND", b""))
@@ -378,8 +382,9 @@ def test_audio_header_limits_refused_before_decoding(audio_module, monkeypatch, 
     pytest.importorskip("librosa")
     if block_soundfile:  # falls back to audioread
         monkeypatch.setitem(sys.modules, "soundfile", None)
-    from app.ai_models.errors import InputDecodeError
     import librosa
+
+    from app.ai_models.errors import InputDecodeError
     monkeypatch.setattr(librosa, "load", lambda *a, **k: pytest.fail("decoded despite header"))
     path = tmp_path / "big.wav"
     _write_wav(path, channels, rate)
@@ -443,7 +448,8 @@ def test_video_frame_larger_than_header_claims_is_refused(monkeypatch):
     from app.ai_models.errors import InputDecodeError
     fakes = _fake_video_modules(n_frames=10, fps=30.0)
     video = _import_fresh(monkeypatch, "video", fakes)
-    fakes["cv2"].VideoCapture.read = lambda self: (True, types.SimpleNamespace(shape=(2160, 3840, 3)))
+    frame_4k = types.SimpleNamespace(shape=(2160, 3840, 3))
+    fakes["cv2"].VideoCapture.read = lambda self: (True, frame_4k)
     with pytest.raises(InputDecodeError):
         video.VideoAnalyzer().analyze_video("liar.mp4")
 

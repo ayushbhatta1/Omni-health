@@ -1,7 +1,6 @@
-from transformers import AutoTokenizer, AutoModelForSequenceClassification
+
 import torch
-import numpy as np
-from typing import List, Dict
+from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 # Bio_ClinicalBERT is a pretrained language model, not a classifier: loading it with
 # AutoModelForSequenceClassification adds a randomly initialised head. Its softmax
@@ -12,9 +11,10 @@ MODEL_STATUS = "experimental, not a trained classifier"
 class TextAnalyzer:
     def __init__(self):
         self.tokenizer = AutoTokenizer.from_pretrained("emilyalsentzer/Bio_ClinicalBERT")
-        self.model = AutoModelForSequenceClassification.from_pretrained("emilyalsentzer/Bio_ClinicalBERT")
-        
-    def analyze_symptoms(self, text: str) -> Dict:
+        self.model = AutoModelForSequenceClassification.from_pretrained(
+            "emilyalsentzer/Bio_ClinicalBERT")
+
+    def analyze_symptoms(self, text: str) -> dict:
         """
         Analyze symptoms from text description
         """
@@ -29,7 +29,7 @@ class TextAnalyzer:
             "experimental_scores": predictions.numpy().tolist(),
         }
 
-    def analyze_medical_history(self, text: str) -> Dict:
+    def analyze_medical_history(self, text: str) -> dict:
         """
         Analyze medical history from text
         """
@@ -46,27 +46,27 @@ class TextAnalyzer:
             }
         except Exception as e:
             return {"error": str(e)}
-            
-    def generate_follow_up_questions(self, text: str) -> List[str]:
+
+    def generate_follow_up_questions(self, text: str) -> list[str]:
         """
         Generate relevant follow-up questions based on input
         """
         try:
             # Add logic to generate follow-up questions
-            return ["Can you describe the symptoms in more detail?", 
+            return ["Can you describe the symptoms in more detail?",
                    "When did you first notice these symptoms?",
                    "Have you experienced similar symptoms before?"]
         except Exception as e:
             return [f"Error generating questions: {str(e)}"]
-            
-    def _extract_symptoms(self, text: str) -> List[str]:
+
+    def _extract_symptoms(self, text: str) -> list[str]:
         """
         Extract symptoms from text
         """
         # Add symptom extraction logic
         return []
-        
-    def _extract_medical_history(self, text: str) -> Dict:
+
+    def _extract_medical_history(self, text: str) -> dict:
         """
         Extract medical history from text
         """
@@ -76,4 +76,4 @@ class TextAnalyzer:
             "medications": [],
             "allergies": [],
             "family_history": []
-        } 
+        }

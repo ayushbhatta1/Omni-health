@@ -1,15 +1,16 @@
-from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Request
+import asyncio
+import logging
+import os
+import tempfile
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from typing import Optional, List
-import asyncio
-import logging
-import os
-import tempfile
+
 from .ai_models.errors import InputDecodeError, ModelUnavailableError
 from .ai_models.orchestrator import AIOrchestrator
 from .safety import DISCLAIMER, urgent_message
@@ -39,7 +40,8 @@ MULTIPART_OVERHEAD = 64 * 1024
 ALLOWED_UPLOADS = {
     "image": ({".png", ".jpg", ".jpeg", ".gif"}, {"image/png", "image/jpeg", "image/gif"}),
     "audio": ({".mp3", ".wav", ".ogg", ".m4a"},
-              {"audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave",
+              {"audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/wave",
+               "audio/vnd.wave",
                "audio/ogg", "audio/mp4", "audio/x-m4a", "audio/m4a"}),
     "video": ({".mp4", ".mov", ".avi", ".webm"},
               {"video/mp4", "video/quicktime", "video/x-msvideo", "video/avi", "video/msvideo",
@@ -105,7 +107,8 @@ _waiting = 0
 async def _infer(**inputs) -> dict:
     global _waiting
     if _inference_slots.locked() and _waiting >= MAX_WAITING:
-        raise HTTPException(status_code=503, detail="The server is busy. Try again in a few seconds.",
+        raise HTTPException(status_code=503,
+                            detail="The server is busy. Try again in a few seconds.",
                             headers={"Retry-After": "5"})
     # Only the event loop thread touches _waiting, and there is no await between check and increment
     _waiting += 1
@@ -128,12 +131,12 @@ class TextRequest(BaseModel):
 
 
 class AnalysisResponse(BaseModel):
-    findings: List[str]
-    recommendations: List[str]
+    findings: list[str]
+    recommendations: list[str]
     confidence: float
     disclaimer: str = DISCLAIMER
     urgent: bool = False
-    urgent_message: Optional[str] = None
+    urgent_message: str | None = None
 
 
 def _urgent_response(message: str) -> AnalysisResponse:
@@ -157,7 +160,8 @@ async def _read_upload(upload: UploadFile, modality: str) -> bytes:
     _check_upload_type(upload, modality)
     content = await upload.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail=f"File is over {MAX_UPLOAD_BYTES / 1048576:g} MiB")
+        raise HTTPException(status_code=413,
+                            detail=f"File is over {MAX_UPLOAD_BYTES / 1048576:g} MiB")
     if not content:
         raise HTTPException(status_code=400, detail="File is empty")
     _check_content_matches_type(upload, content)
@@ -170,8 +174,9 @@ def _check_content_matches_type(upload: UploadFile, content: bytes):
     content_type = (upload.content_type or "").split(";")[0].strip().lower()
     looks_right, content_types = CONTENT_SIGNATURES[extension]
     if content_type not in content_types or not looks_right(content[:16]):
-        raise HTTPException(status_code=415,
-                            detail="The file's content doesn't match its type. Upload the original file.")
+        raise HTTPException(
+            status_code=415,
+            detail="The file's content doesn't match its type. Upload the original file.")
 
 
 def _save_upload(upload: UploadFile, content: bytes) -> str:
@@ -189,7 +194,7 @@ def _save_upload(upload: UploadFile, content: bytes) -> str:
     return path
 
 
-def _cleanup(path: Optional[str]):
+def _cleanup(path: str | None):
     """Remove a temp file if it exists."""
     if path and os.path.exists(path):
         os.remove(path)
@@ -212,7 +217,8 @@ async def http_error(request: Request, exc: StarletteHTTPException):
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
     # FastAPI's default body echoes the submitted input, which may be symptoms
-    fields = sorted({".".join(str(p) for p in e.get("loc", ())[1:]) or "body" for e in exc.errors()})
+    fields = sorted({".".join(str(p) for p in e.get("loc", ())[1:]) or "body"
+                     for e in exc.errors()})
     return _error(422, "Invalid request: check " + ", ".join(fields))
 
 
@@ -250,8 +256,9 @@ class BodySizeLimit:
                 if received > limit:
                     # FastAPI re-raises HTTPException from body parsing, so this
                     # reaches the JSON error handler below
-                    raise HTTPException(status_code=413,
-                                        detail=f"Request is over {MAX_UPLOAD_BYTES / 1048576:g} MiB")
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"Request is over {MAX_UPLOAD_BYTES / 1048576:g} MiB")
             return message
 
         await self.app(scope, limited_receive, send)
@@ -272,7 +279,8 @@ async def private_analysis_responses(request, call_next):
             response = await call_next(request)
         except Exception as exc:
             # Type only: exception messages can contain submitted text and local paths
-            logger.error("Unhandled %s on %s %s", type(exc).__name__, request.method, request.url.path)
+            logger.error("Unhandled %s on %s %s",
+                         type(exc).__name__, request.method, request.url.path)
             response = _error(500, "Internal server error")
     if request.url.path.startswith("/analyze") or request.url.path == "/history":
         response.headers["Cache-Control"] = "no-store"
@@ -421,7 +429,7 @@ async def analyze_text(request: TextRequest):
     return _to_response(results)
 
 
-@app.get("/history", response_model=List[AnalysisResponse])
+@app.get("/history", response_model=list[AnalysisResponse])
 async def get_history():
     """Return analysis history (placeholder — no persistence yet)."""
     return []
@@ -431,10 +439,10 @@ async def get_history():
 
 @app.post("/analyze")
 async def analyze_input(
-    text: Optional[str] = Form(None),
-    image: Optional[UploadFile] = File(None),
-    audio: Optional[UploadFile] = File(None),
-    video: Optional[UploadFile] = File(None)
+    text: str | None = Form(None),
+    image: UploadFile | None = File(None),
+    audio: UploadFile | None = File(None),
+    video: UploadFile | None = File(None)
 ):
     """Analyze any combination of multimodal medical inputs."""
     image_path = None
@@ -461,7 +469,8 @@ async def analyze_input(
             video_path=video_path
         )
         _check_model_errors(results)
-        return {**_jsonable(results), "urgent": False, "urgent_message": None, "disclaimer": DISCLAIMER}
+        return {**_jsonable(results), "urgent": False, "urgent_message": None,
+                "disclaimer": DISCLAIMER}
     finally:
         _cleanup(image_path)
         _cleanup(audio_path)

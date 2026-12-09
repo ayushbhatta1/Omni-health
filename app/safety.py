@@ -14,7 +14,6 @@ skipped for negation.
 """
 import re
 import unicodedata
-from typing import Optional
 
 DISCLAIMER = (
     "This is an informational screening aid for research use, not a diagnosis. "
@@ -44,7 +43,8 @@ _EMERGENCY = re.compile(r"""\b(
     stroke | sudden\s+(numbness|weakness) |
     seizures? | seizing | having\s+a\s+seizure |
     (severe|heavy|uncontrolled|profuse)\s+bleeding | bleeding\s+(heavily|badly|a\s+lot) |
-    (won'?t|will\s+not|doesn'?t|does\s+not)\s+stop\s+bleeding | bleeding\s+(that\s+)?(won'?t|will\s+not)\s+stop |
+    (won'?t|will\s+not|doesn'?t|does\s+not)\s+stop\s+bleeding |
+    bleeding\s+(that\s+)?(won'?t|will\s+not)\s+stop |
     unconscious | unresponsive | passed\s+out | lost\s+consciousness |
     (won'?t|will\s+not)\s+wake\s+up | not\s+waking(\s+up)? |
     anaphyla\w* | throat\s+(is\s+)?(closing|swelling|swollen) | swollen\s+(throat|tongue) |
@@ -80,7 +80,7 @@ def _has_emergency(text: str) -> bool:
     return False
 
 
-def urgent_message(text: Optional[str]) -> Optional[str]:
+def urgent_message(text: str | None) -> str | None:
     """Return the message to show before anything else, or None if no red flag matched."""
     if not text:
         return None
