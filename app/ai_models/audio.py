@@ -8,6 +8,9 @@ from .errors import InputDecodeError
 
 TARGET_SAMPLE_RATE = 16000  # wav2vec2 was trained on 16 kHz mono
 MAX_SECONDS = 60
+# Refused before decoding: many channels or a high rate multiply decode memory and time
+MAX_CHANNELS = 2
+MAX_SAMPLE_RATE = 48000
 
 
 def _resample(audio: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
@@ -41,11 +44,37 @@ def preprocess_audio(audio: np.ndarray, sample_rate: int):
     return np.asarray(audio[: MAX_SECONDS * TARGET_SAMPLE_RATE], dtype=np.float32), truncated
 
 
+def _audio_header(audio_path):
+    """Return (channels, sample_rate) from the file's header without decoding it.
+    soundfile reads WAV/OGG/MP3; anything it can't open goes to audioread."""
+    try:
+        import soundfile
+        info = soundfile.info(audio_path)
+        return info.channels, info.samplerate
+    except (ImportError, RuntimeError, OSError, ValueError, EOFError):
+        pass
+    import audioread
+    try:
+        with audioread.audio_open(audio_path) as f:
+            return f.channels, f.samplerate
+    except (audioread.exceptions.DecodeError, RuntimeError, OSError, ValueError, EOFError) as exc:
+        raise InputDecodeError("audio") from exc
+
+
+def check_audio_header(audio_path):
+    """Raise InputDecodeError for more than MAX_CHANNELS channels or a rate over MAX_SAMPLE_RATE."""
+    channels, sample_rate = _audio_header(audio_path)
+    if not (0 < channels <= MAX_CHANNELS and 0 < sample_rate <= MAX_SAMPLE_RATE):
+        raise InputDecodeError("audio")
+
+
 def decode_audio(audio_path):
     """Decode a little past the cap, so longer files can be reported as truncated.
-    Raises InputDecodeError for files that aren't decodable audio."""
+    Raises InputDecodeError for files that aren't decodable audio or whose header
+    declares too many channels or too high a sample rate."""
     import librosa
     from audioread.exceptions import DecodeError
+    check_audio_header(audio_path)
     try:
         waveform, sample_rate = librosa.load(audio_path, sr=None, mono=False, duration=MAX_SECONDS + 1)
     except (RuntimeError, ValueError, EOFError, OSError, DecodeError) as exc:
