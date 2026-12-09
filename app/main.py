@@ -282,15 +282,17 @@ def _check_model_errors(results: dict):
         raise HTTPException(status_code=422, detail="The analyzer could not process this input.")
 
 
+# Raw body and face landmarks are biometric data; the API never returns them
+LANDMARK_KEYS = {"pose_data", "face_data", "gait_patterns", "facial_patterns"}
+
+
 def _jsonable(value):
-    """Turn analyzer output into plain JSON types. MediaPipe landmarks become
-    [x, y, z, visibility] floats; other sequences become lists."""
+    """Turn analyzer output into plain JSON types, dropping raw landmark keys.
+    Sequences become lists; objects with no JSON form become None."""
     if isinstance(value, dict):
-        return {k: _jsonable(v) for k, v in value.items()}
+        return {k: _jsonable(v) for k, v in value.items() if k not in LANDMARK_KEYS}
     if isinstance(value, (str, bytes, int, float, bool)) or value is None:
         return value
-    if all(hasattr(value, a) for a in ("x", "y", "z")):
-        return [float(value.x), float(value.y), float(value.z), float(getattr(value, "visibility", 0.0))]
     if hasattr(value, "tolist"):
         return value.tolist()
     if hasattr(value, "__iter__"):
