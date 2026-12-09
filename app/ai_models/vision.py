@@ -8,6 +8,9 @@ from ultralytics import YOLO
 from . import YOLO_WEIGHTS
 from .errors import InputDecodeError
 
+# Only the formats the API accepts, so no other PIL decoder is reachable
+IMAGE_FORMATS = ["PNG", "JPEG", "GIF"]
+
 class VisionAnalyzer:
     def __init__(self):
         self.clip_model = CLIPModel.from_pretrained("openai/clip-vit-base-patch32")
@@ -20,7 +23,7 @@ class VisionAnalyzer:
         """
         # Load and preprocess image
         try:
-            image = Image.open(image_path)
+            image = Image.open(image_path, formats=IMAGE_FORMATS)
             image.load()
         except (UnidentifiedImageError, ValueError, OSError) as exc:
             raise InputDecodeError("image") from exc
@@ -46,7 +49,7 @@ class VisionAnalyzer:
         Specialized analysis for skin conditions
         """
         try:
-            image = Image.open(image_path)
+            image = Image.open(image_path, formats=IMAGE_FORMATS)
             # Add specialized skin condition detection logic
             return {"status": "success", "conditions": []}
         except Exception as e:
@@ -57,7 +60,7 @@ class VisionAnalyzer:
         Analyze medical imaging (X-ray, MRI, CT)
         """
         try:
-            image = Image.open(image_path)
+            image = Image.open(image_path, formats=IMAGE_FORMATS)
             # Add specialized medical imaging analysis logic
             return {"status": "success", "findings": []}
         except Exception as e:

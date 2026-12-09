@@ -38,6 +38,9 @@ from app import main  # noqa: E402
 
 client = TestClient(main.app)
 
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8  # just the signature; the fake orchestrator never decodes it
+WAV = b"RIFF\x24\x00\x00\x00WAVEfmt "
+
 
 def test_health():
     assert client.get("/health").json() == {"status": "healthy"}
@@ -45,7 +48,7 @@ def test_health():
 
 def test_upload_filename_cannot_escape_temp_dir(tmp_path):
     target = os.path.join(ROOT, "app", "owned.png")
-    files = {"file": ("../app/owned.png", b"not an image", "image/png")}
+    files = {"file": ("../app/owned.png", PNG, "image/png")}
     res = client.post("/analyze/image", files=files)
     assert res.status_code == 200
     assert not os.path.exists(target)
@@ -167,7 +170,7 @@ def test_upload_temp_file_deleted_when_analysis_crashes(monkeypatch):
         seen.append(kwargs["audio_path"])
         raise RuntimeError("boom")
     monkeypatch.setattr(main.ai_orchestrator, "analyze_input", crash)
-    res = client.post("/analyze/audio", files={"file": ("a.wav", b"RIFF", "audio/wav")})
+    res = client.post("/analyze/audio", files={"file": ("a.wav", WAV, "audio/wav")})
     assert res.status_code == 500
     assert seen and not os.path.exists(seen[0])
 
@@ -220,7 +223,7 @@ def test_model_missing_returns_503(monkeypatch):
     def missing(**kwargs):
         raise ModelUnavailableError("image")
     monkeypatch.setattr(main.ai_orchestrator, "analyze_input", missing)
-    res = client.post("/analyze/image", files={"file": ("a.png", b"png", "image/png")})
+    res = client.post("/analyze/image", files={"file": ("a.png", PNG, "image/png")})
     assert res.status_code == 503
     assert "image model is not installed" in res.json()["detail"]
 
@@ -253,7 +256,7 @@ def test_every_assessment_carries_the_shared_disclaimer():
     body = client.post("/analyze/text", json={"text": "mild headache"}).json()
     assert body["disclaimer"] == safety.DISCLAIMER
     assert body["urgent"] is False
-    image = client.post("/analyze/image", files={"file": ("a.png", b"png", "image/png")}).json()
+    image = client.post("/analyze/image", files={"file": ("a.png", PNG, "image/png")}).json()
     assert image["disclaimer"] == safety.DISCLAIMER
     combined = client.post("/analyze", data={"text": "mild headache"}).json()
     assert combined["disclaimer"] == safety.DISCLAIMER and combined["urgent"] is False
@@ -416,7 +419,7 @@ def test_undecodable_input_is_422_with_safe_message(monkeypatch):
     def bad_file(**kwargs):
         raise InputDecodeError("image") from ValueError("private /home/user/path detail")
     monkeypatch.setattr(main.ai_orchestrator, "analyze_input", bad_file)
-    res = client.post("/analyze/image", files={"file": ("a.png", b"png", "image/png")})
+    res = client.post("/analyze/image", files={"file": ("a.png", PNG, "image/png")})
     assert res.status_code == 422
     assert "image file could not be read" in res.json()["detail"]
     assert "private" not in res.text and "/home/" not in res.text
@@ -426,7 +429,7 @@ def test_unexpected_analyzer_failure_is_500_not_422(monkeypatch, caplog):
     def bug(**kwargs):
         raise KeyError("private detail")
     monkeypatch.setattr(main.ai_orchestrator, "analyze_input", bug)
-    res = client.post("/analyze/image", files={"file": ("a.png", b"png", "image/png")})
+    res = client.post("/analyze/image", files={"file": ("a.png", PNG, "image/png")})
     assert res.status_code == 500
     assert res.json() == {"detail": "Internal server error"}
     assert "KeyError" in caplog.text and "private" not in caplog.text
@@ -458,3 +461,65 @@ def test_real_orchestrator_propagates_errors_instead_of_hiding_them(monkeypatch)
     orchestrator.__dict__["vision_analyzer"] = Undecodable()
     with pytest.raises(InputDecodeError):
         orchestrator.analyze_input(image_path="x.png")
+
+
+SAMPLES = {
+    "png": PNG,
+    "jpg": b"\xff\xd8\xff\xe0\x00\x10JFIF\x00",
+    "gif": b"GIF89a\x01\x00\x01\x00",
+    "wav": WAV,
+    "mp3": b"ID3\x04\x00\x00\x00\x00\x00\x00",
+    "ogg": b"OggS\x00\x02" + b"\x00" * 10,
+    "m4a": b"\x00\x00\x00\x20ftypM4A \x00\x00\x00\x00",
+    "mp4": b"\x00\x00\x00\x20ftypisom\x00\x00\x02\x00",
+    "mov": b"\x00\x00\x00\x14ftypqt  \x00\x00\x00\x00",
+    "avi": b"RIFF\x24\x00\x00\x00AVI LIST",
+    "webm": b"\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01",
+}
+GOOD = [
+    ("/analyze/image", "a.png", "image/png", "png"),
+    ("/analyze/image", "a.jpg", "image/jpeg", "jpg"),
+    ("/analyze/image", "a.jpeg", "image/jpeg", "jpg"),
+    ("/analyze/image", "a.gif", "image/gif", "gif"),
+    ("/analyze/audio", "a.wav", "audio/wav", "wav"),
+    ("/analyze/audio", "a.mp3", "audio/mpeg", "mp3"),
+    ("/analyze/audio", "a.ogg", "audio/ogg", "ogg"),
+    ("/analyze/audio", "a.m4a", "audio/mp4", "m4a"),
+    ("/analyze/video", "a.mp4", "video/mp4", "mp4"),
+    ("/analyze/video", "a.mov", "video/quicktime", "mov"),
+    ("/analyze/video", "a.avi", "video/x-msvideo", "avi"),
+    ("/analyze/video", "a.webm", "video/webm", "webm"),
+]
+
+
+@pytest.mark.parametrize("path,name,ctype,sample", GOOD)
+def test_real_signatures_accepted(path, name, ctype, sample):
+    res = client.post(path, files={"file": (name, SAMPLES[sample], ctype)})
+    assert res.status_code == 200
+
+
+@pytest.mark.parametrize("path,name,ctype,sample", [
+    ("/analyze/image", "a.png", "image/png", "jpg"),        # JPEG bytes named PNG
+    ("/analyze/image", "a.gif", "image/gif", "png"),
+    ("/analyze/image", "a.png", "image/png", "webm"),
+    ("/analyze/image", "a.jpg", "image/png", "jpg"),        # declared type disagrees with extension
+    ("/analyze/audio", "a.wav", "audio/wav", "avi"),        # RIFF but AVI, not WAVE
+    ("/analyze/audio", "a.mp3", "audio/mpeg", "png"),
+    ("/analyze/audio", "a.ogg", "audio/ogg", "wav"),
+    ("/analyze/audio", "a.m4a", "audio/mp4", "mp3"),
+    ("/analyze/video", "a.mp4", "video/mp4", "webm"),
+    ("/analyze/video", "a.avi", "video/x-msvideo", "wav"),
+    ("/analyze/video", "a.webm", "video/webm", "mp4"),
+    ("/analyze/video", "a.mov", "video/quicktime", "gif"),
+])
+def test_content_not_matching_type_is_415(path, name, ctype, sample):
+    calls = len(main.ai_orchestrator.calls)
+    res = client.post(path, files={"file": (name, SAMPLES[sample], ctype)})
+    assert res.status_code == 415
+    assert "doesn't match" in res.json()["detail"]
+    assert len(main.ai_orchestrator.calls) == calls
+
+
+def test_combined_endpoint_sniffs_content():
+    res = client.post("/analyze", files={"image": ("a.png", b"<html>hi</html>", "image/png")})
+    assert res.status_code == 415
