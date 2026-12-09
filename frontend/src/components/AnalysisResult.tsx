@@ -1,85 +1,42 @@
-import React from 'react';
-import {
-  Box,
-  VStack,
-  Heading,
-  Text,
-  List,
-  ListItem,
-  ListIcon,
-  Alert,
-  AlertIcon,
-  AlertTitle,
-  AlertDescription,
-} from '@chakra-ui/react';
-import { FaCheckCircle, FaExclamationTriangle } from 'react-icons/fa';
-import type { AnalysisResult as AnalysisResultType } from '../types';
+import type { AnalysisResponse } from '../services/api';
 
-interface AnalysisResultProps {
-  // Only the fields the card shows, so the API response can be passed directly
-  result: Pick<AnalysisResultType, 'findings' | 'recommendations' | 'confidence' | 'disclaimer'> & {
-    urgent?: boolean;
-    urgent_message?: string | null;
-  };
+export function ClinicalNotice({ text }: { text: string }) {
+  return (
+    <div className="notice">
+      <p className="notice__title">Not a diagnosis</p>
+      <p>{text}</p>
+    </div>
+  );
 }
 
-export const AnalysisResult: React.FC<AnalysisResultProps> = ({ result }) => {
+export function AnalysisResult({ result }: { result: AnalysisResponse }) {
   if (result.urgent) {
     return (
-      <VStack spacing={4} align="stretch" w="100%">
-        <Alert status="error" variant="solid" role="alert" alignItems="flex-start">
-          <AlertIcon />
-          <Box>
-            <AlertTitle fontSize="lg">Get urgent help now</AlertTitle>
-            <AlertDescription fontSize="md">{result.urgent_message}</AlertDescription>
-          </Box>
-        </Alert>
-        <Text fontSize="md">{result.disclaimer}</Text>
-      </VStack>
+      <section className="result" aria-labelledby="result-heading">
+        <div className="urgent" role="alert">
+          <h2 id="result-heading" className="urgent__title">Get urgent help now</h2>
+          <p>{result.urgent_message}</p>
+        </div>
+        <ClinicalNotice text={result.disclaimer} />
+      </section>
     );
   }
   return (
-    <VStack spacing={4} align="stretch" w="100%">
-      <Alert status="warning" variant="left-accent" alignItems="flex-start">
-        <AlertIcon />
-        <Box>
-          <AlertTitle>Not a diagnosis</AlertTitle>
-          <AlertDescription fontSize="md">{result.disclaimer}</AlertDescription>
-        </Box>
-      </Alert>
-      <Box>
-        <Heading size="md" mb={2}>
-          Analysis Results
-        </Heading>
-      </Box>
-
-      <Box>
-        <Heading size="sm" mb={2}>
-          Findings
-        </Heading>
-        <List spacing={2}>
-          {result.findings.map((finding, index) => (
-            <ListItem key={index} display="flex" alignItems="center">
-              <ListIcon as={FaCheckCircle} color="gray.500" />
-              <Text>{finding}</Text>
-            </ListItem>
-          ))}
-        </List>
-      </Box>
-
-      <Box>
-        <Heading size="sm" mb={2}>
-          Recommendations
-        </Heading>
-        <List spacing={2}>
-          {result.recommendations.map((recommendation, index) => (
-            <ListItem key={index} display="flex" alignItems="center">
-              <ListIcon as={FaExclamationTriangle} color="orange.500" />
-              <Text>{recommendation}</Text>
-            </ListItem>
-          ))}
-        </List>
-      </Box>
-    </VStack>
+    <section className="result card" aria-labelledby="result-heading">
+      <h2 id="result-heading">Processing summary</h2>
+      <ClinicalNotice text={result.disclaimer} />
+      <h3>Output</h3>
+      <ul className="result__list">
+        {result.findings.map((finding, index) => <li key={index}>{finding}</li>)}
+      </ul>
+      {result.recommendations.length > 0 && (
+        <>
+          <h3>Next steps</h3>
+          <ul className="result__list">
+            {result.recommendations.map((item, index) => <li key={index}>{item}</li>)}
+          </ul>
+        </>
+      )}
+    </section>
   );
-}; 
+}

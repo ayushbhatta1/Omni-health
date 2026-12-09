@@ -1,0 +1,47 @@
+/* Colour tokens. scripts/check-contrast.mjs reads this file and fails the
+   build check if any text pair is under 4.5:1 or any UI pair under 3:1. */
+:root {
+  color-scheme: light;
+  --bg: #f4f7f8;
+  --surface: #ffffff;
+  --surface-2: #e9f0f2;
+  --text: #15232c;
+  --text-muted: #45565f;
+  --border: #d3dde2;
+  --border-strong: #6a7c86;
+  --primary: #0a6b70;
+  --primary-hover: #08575b;
+  --on-primary: #ffffff;
+  --focus: #1d5fc4;
+  --notice-surface: #fdf4df;
+  --notice-text: #4d3600;
+  --notice-border: #9a6700;
+  --danger: #a1241f;
+  --danger-surface: #a1241f;
+  --on-danger: #ffffff;
+  --info-surface: #e3f1f1;
+  --info-text: #0f3e41;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0e161b;
+  --surface: #15212a;
+  --surface-2: #1c2b35;
+  --text: #e4ecf0;
+  --text-muted: #a7b6bf;
+  --border: #2b3c47;
+  --border-strong: #7f939f;
+  --primary: #5ec4bf;
+  --primary-hover: #82d4d0;
+  --on-primary: #06201f;
+  --focus: #8db6ff;
+  --notice-surface: #33280f;
+  --notice-text: #f6dfa6;
+  --notice-border: #c99a3a;
+  --danger: #ff9c94;
+  --danger-surface: #7a1814;
+  --on-danger: #ffffff;
+  --info-surface: #13312f;
+  --info-text: #c9ecea;
+}

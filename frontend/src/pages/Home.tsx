@@ -1,5 +1,4 @@
-import { Box, Container, Heading, LinkBox, LinkOverlay, SimpleGrid, Stack, Text, useColorModeValue } from '@chakra-ui/react';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 
 const modes = [
   ['image', 'Image', 'Submit a sample photo for image feature extraction.'],
@@ -9,23 +8,23 @@ const modes = [
 ];
 
 export function Home() {
-  const surface = useColorModeValue('white', 'gray.800');
   return (
-    <Container maxW="4xl" py={{ base: 7, md: 14 }}>
-      <Stack spacing={8}>
-        <Box borderLeftWidth="4px" borderColor="teal.500" pl={5}>
-          <Heading as="h1" mb={3}>Multimodal analysis lab</Heading>
-          <Text maxW="60ch">Explore four experimental pipelines with synthetic or de-identified inputs. These models have no established clinical accuracy.</Text>
-        </Box>
-        <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
-          {modes.map(([type, title, detail]) => (
-            <LinkBox as="article" key={type} bg={surface} borderWidth="1px" borderRadius="lg" p={6} _hover={{ borderColor: 'teal.500' }}>
-              <Heading as="h2" size="md" mb={2}><LinkOverlay as={RouterLink} to={'/analysis?type=' + type}>{title}</LinkOverlay></Heading>
-              <Text>{detail}</Text>
-            </LinkBox>
-          ))}
-        </SimpleGrid>
-      </Stack>
-    </Container>
+    <div className="container page">
+      <div className="intro">
+        <h1>Multimodal analysis lab</h1>
+        <p className="lead">
+          Explore four experimental pipelines with synthetic or de-identified inputs. These models have no
+          established clinical accuracy, and nothing here is a diagnosis.
+        </p>
+      </div>
+      <ul className="mode-grid">
+        {modes.map(([type, title, detail]) => (
+          <li key={type} className="card mode-card">
+            <h2><Link to={'/analysis?type=' + type} className="mode-card__link">{title}</Link></h2>
+            <p>{detail}</p>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

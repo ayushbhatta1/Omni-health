@@ -1,95 +1,112 @@
-import { useState, type FormEvent } from 'react';
-import { Alert, AlertIcon, Box, Button, Container, FormControl, FormHelperText, FormLabel, Heading, HStack, Input, Link, Stack, Text, Textarea, useColorModeValue } from '@chakra-ui/react';
-import { Link as RouterLink, useSearchParams } from 'react-router-dom';
+import { useId, useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AnalysisResult } from '../components/AnalysisResult';
-import { analyzeImage, analyzeAudio, analyzeVideo, analyzeText, type AnalysisResponse } from '../services/api';
+import { ApiErrorMessage, Loading } from '../components/StatusMessage';
+import { analyzeImage, analyzeAudio, analyzeVideo, analyzeText, ApiError, type AnalysisResponse } from '../services/api';
 
+const MAX_BYTES = 10 * 1024 * 1024;
+const MAX_CHARS = 5000;
 const media = {
-  image: { accept: 'image/png,image/jpeg,image/gif', formats: 'PNG, JPEG or GIF', send: analyzeImage },
-  audio: { accept: 'audio/mpeg,audio/wav,audio/ogg,audio/mp4', formats: 'MP3, WAV, OGG or M4A', send: analyzeAudio },
-  video: { accept: 'video/mp4,video/quicktime,video/x-msvideo,video/webm', formats: 'MP4, MOV, AVI or WebM', send: analyzeVideo },
+  image: { accept: '.png,.jpg,.jpeg,.gif,image/png,image/jpeg,image/gif', formats: 'PNG, JPEG or GIF', send: analyzeImage },
+  audio: { accept: '.mp3,.wav,.ogg,.m4a,audio/mpeg,audio/wav,audio/ogg,audio/mp4', formats: 'MP3, WAV, OGG or M4A', send: analyzeAudio },
+  video: { accept: '.mp4,.mov,.avi,.webm,video/mp4,video/quicktime,video/x-msvideo,video/webm', formats: 'MP4, MOV, AVI or WebM', send: analyzeVideo },
 };
 type Mode = keyof typeof media | 'text';
 const modes: Mode[] = ['image', 'audio', 'video', 'text'];
+const title = (mode: Mode) => mode[0].toUpperCase() + mode.slice(1);
 
 function Intake({ mode }: { mode: Mode }) {
+  const id = useId();
   const [file, setFile] = useState<File | null>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [fieldError, setFieldError] = useState('');
+  const [apiError, setApiError] = useState<ApiError | null>(null);
   const [result, setResult] = useState<AnalysisResponse | null>(null);
-  const bg = useColorModeValue('white', 'gray.800');
+  const ready = mode === 'text' ? Boolean(text.trim()) : Boolean(file);
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (busy || (mode === 'text' ? !text.trim() : !file)) return;
-    setError('');
-    setResult(null);
-    if (file && (!file.size || file.size > 10 * 1024 * 1024)) {
-      setError('Choose a nonempty file up to 10 MiB.');
+  function reset() {
+    setResult(null); setApiError(null); setFieldError('');
+  }
+
+  async function submit(event?: FormEvent) {
+    event?.preventDefault();
+    if (busy || !ready) return;
+    reset();
+    if (file && (!file.size || file.size > MAX_BYTES)) {
+      setFieldError('Choose a file that is not empty and is at most 10 MiB.');
       return;
     }
     setBusy(true);
     try {
-      const response = mode === 'text' ? await analyzeText(text.trim()) : await media[mode].send(file!);
-      setResult(response);
-    } catch {
-      setError('The analysis request failed. Check that the API is running and try again.');
+      setResult(mode === 'text' ? await analyzeText(text.trim()) : await media[mode].send(file!));
+    } catch (err) {
+      const error = err instanceof ApiError ? err : new ApiError('server', 'The request failed. Try again.');
+      // Problems with the input itself belong next to the field
+      if (error.kind === 'rejected') setFieldError(error.message); else setApiError(error);
     } finally {
       setBusy(false);
     }
   }
 
+  const help = mode === 'text' ? `${text.length} / ${MAX_CHARS} characters` : `${media[mode].formats}, up to 10 MiB`;
+  const describedBy = `${id}-help` + (fieldError ? ` ${id}-error` : '');
+
   return (
-    <Stack spacing={5}>
-      <Box as="form" onSubmit={submit} bg={bg} borderWidth="1px" borderRadius="lg" p={{ base: 4, md: 7 }}>
-        <FormControl isRequired isDisabled={busy}>
-          <FormLabel>{mode === 'text' ? 'Synthetic symptom description' : 'Sample ' + mode + ' file'}</FormLabel>
+    <>
+      <form className="card form" onSubmit={submit} noValidate aria-busy={busy}>
+        <div className="field">
+          <label htmlFor={`${id}-input`}>
+            {mode === 'text' ? 'Synthetic symptom description' : `Sample ${mode} file`}
+          </label>
           {mode === 'text' ? (
-            <Textarea rows={5} value={text} maxLength={5000} onChange={event => {
-              setText(event.target.value); setResult(null); setError('');
-            }} />
+            <textarea id={`${id}-input`} rows={6} value={text} maxLength={MAX_CHARS} required disabled={busy}
+              aria-describedby={describedBy} aria-invalid={fieldError ? true : undefined}
+              onChange={event => { setText(event.target.value); reset(); }} />
           ) : (
-            <Input type="file" accept={media[mode].accept} py={1} onChange={event => {
-              setFile(event.target.files?.[0] ?? null); setResult(null); setError('');
-            }} />
+            <input id={`${id}-input`} type="file" accept={media[mode].accept} required disabled={busy}
+              aria-describedby={describedBy} aria-invalid={fieldError ? true : undefined}
+              onChange={event => { setFile(event.target.files?.[0] ?? null); reset(); }} />
           )}
-          <FormHelperText>{mode === 'text' ? text.length + ' / 5000 characters' : media[mode].formats + ' · Up to 10 MiB'}</FormHelperText>
-        </FormControl>
-        <Button type="submit" mt={5} isLoading={busy} loadingText="Processing sample" isDisabled={mode === 'text' ? !text.trim() : !file}>
-          Analyze sample
-        </Button>
-      </Box>
-      {error && <Alert status="error" role="alert"><AlertIcon />{error}</Alert>}
-      {result && <Box aria-live="polite"><AnalysisResult result={result} /></Box>}
-    </Stack>
+          <p id={`${id}-help`} className="field__help">{help}</p>
+          {fieldError && <p id={`${id}-error`} className="field__error" role="alert">{fieldError}</p>}
+        </div>
+        <button type="submit" className="button" disabled={!ready || busy}>
+          {busy ? 'Processing sample…' : 'Analyze sample'}
+        </button>
+      </form>
+      <div className="results-region" aria-live="polite">
+        {busy && <Loading label="Processing sample. Large models can take a while on first use." />}
+        {apiError && <ApiErrorMessage error={apiError} onRetry={() => void submit()} />}
+        {result && <AnalysisResult result={result} />}
+      </div>
+    </>
   );
 }
 
-export function Analysis() {
+export default function Analysis() {
   const [params] = useSearchParams();
   const mode = modes.find(value => value === params.get('type')) ?? 'image';
   return (
-    <Container maxW="3xl" py={{ base: 6, md: 12 }}>
-      <Stack spacing={5}>
-        <Heading as="h1">Sample analysis</Heading>
-        <Text>Use synthetic or de-identified samples. Submitting sends your input to the configured API.</Text>
-        <Text fontSize="md">
-          <strong>Privacy:</strong> your input is sent only to the configured API. Text is processed in memory; files are
-          written to a temporary file and deleted as soon as processing ends. The API keeps no history, database or logs
-          of what you submit, and this page forgets the result when you leave or reload it.
-        </Text>
-        <HStack as="nav" aria-label="Input type" spacing={2} flexWrap="wrap">
+    <div className="container page page--narrow">
+      <h1>Sample analysis</h1>
+      <p className="lead">Use synthetic or de-identified samples only.</p>
+      <div className="privacy">
+        <p><strong>What happens to your input:</strong> it is sent only to the configured API. Text is processed in
+          memory; files are written to a temporary file and deleted as soon as processing ends. The API keeps no
+          history, database or logs of what you submit, and this page forgets the result when you leave or reload it.
+          Only your theme choice is saved in this browser.</p>
+      </div>
+      <nav aria-label="Input type">
+        <ul className="segmented">
           {modes.map(value => (
-            <Link as={RouterLink} key={value} to={'/analysis?type=' + value} aria-current={mode === value ? 'page' : undefined}
-              borderWidth="1px" px={3} py={2} borderRadius="md" fontWeight={mode === value ? 'bold' : 'normal'}
-              borderColor={mode === value ? 'teal.500' : undefined}>
-              {value[0].toUpperCase() + value.slice(1)}
-            </Link>
+            <li key={value}>
+              <Link to={'/analysis?type=' + value} aria-current={mode === value ? 'page' : undefined}>{title(value)}</Link>
+            </li>
           ))}
-        </HStack>
-        <Intake key={mode} mode={mode} />
-      </Stack>
-    </Container>
+        </ul>
+      </nav>
+      <Intake key={mode} mode={mode} />
+    </div>
   );
 }
