@@ -25,7 +25,7 @@ export function AnalysisResult({ result }: { result: AnalysisResponse }) {
     <section className="result card" aria-labelledby="result-heading">
       <h2 id="result-heading">Processing summary</h2>
       <ClinicalNotice text={result.disclaimer} />
-      <h3>Output</h3>
+      <h3>What the pipeline produced</h3>
       <ul className="result__list">
         {result.findings.map((finding, index) => <li key={index}>{finding}</li>)}
       </ul>
