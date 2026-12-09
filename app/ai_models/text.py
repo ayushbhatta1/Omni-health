@@ -3,6 +3,12 @@ import torch
 import numpy as np
 from typing import List, Dict
 
+# Bio_ClinicalBERT is a pretrained language model, not a classifier: loading it with
+# AutoModelForSequenceClassification adds a randomly initialised head. Its softmax
+# output is therefore not a confidence and is labelled experimental.
+MODEL_STATUS = "experimental, not a trained classifier"
+
+
 class TextAnalyzer:
     def __init__(self):
         self.tokenizer = AutoTokenizer.from_pretrained("emilyalsentzer/Bio_ClinicalBERT")
@@ -13,12 +19,14 @@ class TextAnalyzer:
         Analyze symptoms from text description
         """
         inputs = self.tokenizer(text, return_tensors="pt", truncation=True, max_length=512)
-        outputs = self.model(**inputs)
+        with torch.no_grad():
+            outputs = self.model(**inputs)
         predictions = torch.softmax(outputs.logits, dim=1)
-        
+
         return {
             "symptoms": self._extract_symptoms(text),
-            "confidence": predictions.detach().numpy().tolist()
+            "model_status": MODEL_STATUS,
+            "experimental_scores": predictions.numpy().tolist(),
         }
 
     def analyze_medical_history(self, text: str) -> Dict:
@@ -27,12 +35,14 @@ class TextAnalyzer:
         """
         try:
             inputs = self.tokenizer(text, return_tensors="pt", truncation=True, max_length=512)
-            outputs = self.model(**inputs)
+            with torch.no_grad():
+                outputs = self.model(**inputs)
             predictions = torch.softmax(outputs.logits, dim=1)
-            
+
             return {
                 "history": self._extract_medical_history(text),
-                "confidence": predictions.detach().numpy().tolist()
+                "model_status": MODEL_STATUS,
+                "experimental_scores": predictions.numpy().tolist(),
             }
         except Exception as e:
             return {"error": str(e)}
