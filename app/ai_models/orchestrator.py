@@ -1,16 +1,30 @@
 from typing import Dict, List, Union
-from .vision import VisionAnalyzer
-from .audio import AudioAnalyzer
-from .video import VideoAnalyzer
-from .text import TextAnalyzer
+from functools import cached_property
+
 
 class AIOrchestrator:
-    def __init__(self):
-        self.vision_analyzer = VisionAnalyzer()
-        self.audio_analyzer = AudioAnalyzer()
-        self.video_analyzer = VideoAnalyzer()
-        self.text_analyzer = TextAnalyzer()
-        
+    """Load a modality's dependencies and weights when it is first requested."""
+
+    @cached_property
+    def vision_analyzer(self):
+        from .vision import VisionAnalyzer
+        return VisionAnalyzer()
+
+    @cached_property
+    def audio_analyzer(self):
+        from .audio import AudioAnalyzer
+        return AudioAnalyzer()
+
+    @cached_property
+    def video_analyzer(self):
+        from .video import VideoAnalyzer
+        return VideoAnalyzer()
+
+    @cached_property
+    def text_analyzer(self):
+        from .text import TextAnalyzer
+        return TextAnalyzer()
+
     def analyze_input(self, 
                      text: str = None,
                      image_path: str = None,

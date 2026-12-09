@@ -1,198 +1,90 @@
-import React, { useState } from 'react';
-import {
-  Box,
-  Container,
-  Heading,
-  Text,
-  VStack,
-  Tabs,
-  TabList,
-  TabPanels,
-  Tab,
-  TabPanel,
-  useToast,
-} from '@chakra-ui/react';
-import { useSearchParams } from 'react-router-dom';
-import { FileUpload } from '../components/FileUpload';
+import { useState, type FormEvent } from 'react';
+import { Alert, AlertIcon, Box, Button, Container, FormControl, FormHelperText, FormLabel, Heading, HStack, Input, Link, Stack, Text, Textarea, useColorModeValue } from '@chakra-ui/react';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { AnalysisResult } from '../components/AnalysisResult';
-import { LoadingSpinner } from '../components/LoadingSpinner';
-import { ErrorMessage } from '../components/ErrorMessage';
 import { analyzeImage, analyzeAudio, analyzeVideo, analyzeText, type AnalysisResponse } from '../services/api';
-import { SymptomAnalysis } from '../components/SymptomAnalysis';
 
-const ACCEPTED_FILE_TYPES = {
-  image: {
-    'image/*': ['.png', '.jpg', '.jpeg', '.gif'],
-  },
-  audio: {
-    'audio/*': ['.mp3', '.wav', '.ogg', '.m4a'],
-  },
-  video: {
-    'video/*': ['.mp4', '.mov', '.avi', '.webm'],
-  },
+const media = {
+  image: { accept: 'image/png,image/jpeg,image/gif', formats: 'PNG, JPEG or GIF', send: analyzeImage },
+  audio: { accept: 'audio/mpeg,audio/wav,audio/ogg,audio/mp4', formats: 'MP3, WAV, OGG or M4A', send: analyzeAudio },
+  video: { accept: 'video/mp4,video/quicktime,video/x-msvideo,video/webm', formats: 'MP4, MOV, AVI or WebM', send: analyzeVideo },
 };
+type Mode = keyof typeof media | 'text';
+const modes: Mode[] = ['image', 'audio', 'video', 'text'];
 
-export const Analysis: React.FC = () => {
-  const [searchParams] = useSearchParams();
-  const initialType = searchParams.get('type') || 'image';
-  const [activeTab, setActiveTab] = useState(initialType);
+function Intake({ mode }: { mode: Mode }) {
   const [file, setFile] = useState<File | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const [result, setResult] = useState<AnalysisResponse | null>(null);
-  const toast = useToast();
+  const bg = useColorModeValue('white', 'gray.800');
 
-  const handleFileSelect = (selectedFile: File) => {
-    setFile(selectedFile);
-    setError(null);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy || (mode === 'text' ? !text.trim() : !file)) return;
+    setError('');
     setResult(null);
-  };
-
-  const handleAnalyze = async () => {
-    if (!file) return;
-
-    setIsLoading(true);
-    setError(null);
-    setResult(null);
-
+    if (file && (!file.size || file.size > 10 * 1024 * 1024)) {
+      setError('Choose a nonempty file up to 10 MiB.');
+      return;
+    }
+    setBusy(true);
     try {
-      let response: AnalysisResponse;
-
-      switch (activeTab) {
-        case 'image':
-          response = await analyzeImage(file);
-          break;
-        case 'audio':
-          response = await analyzeAudio(file);
-          break;
-        case 'video':
-          response = await analyzeVideo(file);
-          break;
-        case 'text':
-          response = await analyzeText(file.name);
-          break;
-        default:
-          throw new Error('Invalid analysis type');
-      }
-
+      const response = mode === 'text' ? await analyzeText(text.trim()) : await media[mode].send(file!);
       setResult(response);
-      toast({
-        title: 'Analysis Complete',
-        description: 'Your file has been analyzed successfully',
-        status: 'success',
-        duration: 5000,
-        isClosable: true,
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred during analysis');
-      toast({
-        title: 'Analysis Failed',
-        description: 'There was an error analyzing your file',
-        status: 'error',
-        duration: 5000,
-        isClosable: true,
-      });
+    } catch {
+      setError('The analysis request failed. Check that the API is running and try again.');
     } finally {
-      setIsLoading(false);
+      setBusy(false);
     }
-  };
-
-  const handleFileAnalysis = async (file: File, type: 'image' | 'audio' | 'video') => {
-    try {
-      let result;
-      switch (type) {
-        case 'image':
-          result = await analyzeImage(file);
-          break;
-        case 'audio':
-          result = await analyzeAudio(file);
-          break;
-        case 'video':
-          result = await analyzeVideo(file);
-          break;
-      }
-
-      toast({
-        title: 'Analysis Complete',
-        description: 'The file has been analyzed successfully.',
-        status: 'success',
-        duration: 5000,
-        isClosable: true,
-      });
-
-      return result;
-    } catch (error) {
-      toast({
-        title: 'Analysis Failed',
-        description: 'There was an error analyzing the file.',
-        status: 'error',
-        duration: 5000,
-        isClosable: true,
-      });
-      throw error;
-    }
-  };
+  }
 
   return (
-    <Container maxW="container.xl" py={8}>
-      <VStack spacing={8} align="stretch">
-        <Box>
-          <Heading as="h1" size="xl" mb={2}>
-            Medical Analysis
-          </Heading>
-          <Text color="gray.600">
-            Upload your file for AI-powered medical analysis
-          </Text>
-        </Box>
+    <Stack spacing={5}>
+      <Box as="form" onSubmit={submit} bg={bg} borderWidth="1px" borderRadius="lg" p={{ base: 4, md: 7 }}>
+        <FormControl isRequired isDisabled={busy}>
+          <FormLabel>{mode === 'text' ? 'Synthetic symptom description' : 'Sample ' + mode + ' file'}</FormLabel>
+          {mode === 'text' ? (
+            <Textarea rows={5} value={text} maxLength={5000} onChange={event => {
+              setText(event.target.value); setResult(null); setError('');
+            }} />
+          ) : (
+            <Input type="file" accept={media[mode].accept} py={1} onChange={event => {
+              setFile(event.target.files?.[0] ?? null); setResult(null); setError('');
+            }} />
+          )}
+          <FormHelperText>{mode === 'text' ? text.length + ' / 5000 characters' : media[mode].formats + ' · Up to 10 MiB'}</FormHelperText>
+        </FormControl>
+        <Button type="submit" mt={5} isLoading={busy} loadingText="Processing sample" isDisabled={mode === 'text' ? !text.trim() : !file}>
+          Analyze sample
+        </Button>
+      </Box>
+      {error && <Alert status="error" role="alert"><AlertIcon />{error}</Alert>}
+      {result && <Box aria-live="polite"><AnalysisResult result={result} /></Box>}
+    </Stack>
+  );
+}
 
-        <Tabs
-          variant="enclosed"
-          colorScheme="blue"
-          index={['image', 'audio', 'video', 'text'].indexOf(activeTab)}
-          onChange={(index) => setActiveTab(['image', 'audio', 'video', 'text'][index])}
-        >
-          <TabList>
-            <Tab>File Analysis</Tab>
-            <Tab>Symptom Analysis</Tab>
-          </TabList>
-
-          <TabPanels>
-            {['image', 'audio', 'video'].map((type) => (
-              <TabPanel key={type}>
-                <FileUpload
-                  onFileSelect={handleFileSelect}
-                  accept={ACCEPTED_FILE_TYPES[type as keyof typeof ACCEPTED_FILE_TYPES]}
-                  title={`Upload ${type.charAt(0).toUpperCase() + type.slice(1)}`}
-                  description={`Drag and drop your ${type} file here, or click to select`}
-                />
-              </TabPanel>
-            ))}
-            <TabPanel>
-              <FileUpload
-                onFileSelect={handleFileSelect}
-                accept={{ 'text/*': ['.txt'] }}
-                title="Upload Text"
-                description="Drag and drop your text file here, or click to select"
-              />
-            </TabPanel>
-            <TabPanel>
-              <SymptomAnalysis />
-            </TabPanel>
-          </TabPanels>
-        </Tabs>
-
-        {isLoading && <LoadingSpinner message="Analyzing your file..." />}
-
-        {error && (
-          <ErrorMessage
-            title="Analysis Error"
-            message={error}
-            onRetry={handleAnalyze}
-          />
-        )}
-
-        {result && <AnalysisResult result={result} />}
-      </VStack>
+export function Analysis() {
+  const [params] = useSearchParams();
+  const mode = modes.find(value => value === params.get('type')) ?? 'image';
+  return (
+    <Container maxW="3xl" py={{ base: 6, md: 12 }}>
+      <Stack spacing={5}>
+        <Heading as="h1">Sample analysis</Heading>
+        <Text>Use synthetic or de-identified samples. Submitting sends your input to the configured API.</Text>
+        <HStack as="nav" aria-label="Input type" spacing={2} flexWrap="wrap">
+          {modes.map(value => (
+            <Link as={RouterLink} key={value} to={'/analysis?type=' + value} aria-current={mode === value ? 'page' : undefined}
+              borderWidth="1px" px={3} py={2} borderRadius="md" fontWeight={mode === value ? 'bold' : 'normal'}
+              borderColor={mode === value ? 'teal.500' : undefined}>
+              {value[0].toUpperCase() + value.slice(1)}
+            </Link>
+          ))}
+        </HStack>
+        <Intake key={mode} mode={mode} />
+      </Stack>
     </Container>
   );
-}; 
+}

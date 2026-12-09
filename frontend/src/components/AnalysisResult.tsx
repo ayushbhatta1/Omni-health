@@ -7,18 +7,17 @@ import {
   List,
   ListItem,
   ListIcon,
-  Badge,
   Alert,
   AlertIcon,
   AlertTitle,
   AlertDescription,
 } from '@chakra-ui/react';
 import { FaCheckCircle, FaExclamationTriangle } from 'react-icons/fa';
-import { AnalysisResult as AnalysisResultType } from '../types';
-import { formatConfidence } from '../utils/formatting';
+import type { AnalysisResult as AnalysisResultType } from '../types';
 
 interface AnalysisResultProps {
-  result: AnalysisResultType;
+  // Only the fields the card shows, so the API response can be passed directly
+  result: Pick<AnalysisResultType, 'findings' | 'recommendations' | 'confidence' | 'disclaimer'>;
 }
 
 export const AnalysisResult: React.FC<AnalysisResultProps> = ({ result }) => {
@@ -28,9 +27,6 @@ export const AnalysisResult: React.FC<AnalysisResultProps> = ({ result }) => {
         <Heading size="md" mb={2}>
           Analysis Results
         </Heading>
-        <Badge colorScheme="blue" mb={4}>
-          Confidence: {formatConfidence(result.confidence)}
-        </Badge>
       </Box>
 
       <Box>
