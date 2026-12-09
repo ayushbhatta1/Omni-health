@@ -311,17 +311,18 @@ def test_ordinary_text_is_not_flagged(text):
     assert safety.urgent_message(text) is None
 
 
-def test_legacy_analyze_serialises_landmark_objects(monkeypatch):
+def test_legacy_analyze_never_returns_raw_landmarks(monkeypatch):
     class Landmark:  # shaped like a MediaPipe NormalizedLandmark
         x, y, z, visibility = 0.25, 1.25, 2.25, 0.5
 
     def fake(**kwargs):
-        return {"video_analysis": {"pose_data": [[Landmark()]], "frame_count": 1},
+        return {"video_analysis": {"pose_data": [[Landmark()]], "face_data": [[Landmark()]],
+                                   "frame_count": 1, "pose_detected_frames": 1},
                 "differential_diagnosis": [], "recommendations": []}
     monkeypatch.setattr(main.ai_orchestrator, "analyze_input", fake)
     res = client.post("/analyze", data={"text": "mild headache"})
     assert res.status_code == 200
-    assert res.json()["video_analysis"]["pose_data"] == [[[0.25, 1.25, 2.25, 0.5]]]
+    assert res.json()["video_analysis"] == {"frame_count": 1, "pose_detected_frames": 1}
 
 
 def test_truncated_audio_is_reported():

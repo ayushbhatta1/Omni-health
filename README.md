@@ -13,7 +13,7 @@ A local research prototype for exploring how text, images, audio and video pass 
 | --- | --- |
 | POST /analyze/text | JSON `{"text": "..."}`, up to 5,000 characters |
 | POST /analyze/image, /analyze/audio, /analyze/video | Multipart file named `file`. Image: PNG, JPEG, GIF. Audio: MP3, WAV, OGG, M4A. Video: MP4, MOV, AVI, WebM. Returns a compact summary |
-| POST /analyze | Multipart text, image, audio or video. Returns raw research output, potentially including embeddings and landmarks |
+| POST /analyze | Multipart text, image, audio or video. Returns raw research output, potentially including embeddings and detection boxes (never raw body or face landmarks; video returns only counts) |
 | GET /health | Process health |
 | GET /history | Empty list. There is no record store |
 

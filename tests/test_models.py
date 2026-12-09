@@ -37,8 +37,10 @@ class FakeYOLO:
         return [types.SimpleNamespace(boxes=FakeBoxes(), masks=None)]
 
 
-def _fake_video_modules(n_frames, fps):
+def _fake_video_modules(n_frames, fps, width=640, height=480):
     cv2 = types.ModuleType("cv2")
+    cv2.CAP_PROP_FRAME_WIDTH = 3
+    cv2.CAP_PROP_FRAME_HEIGHT = 4
     cv2.CAP_PROP_FPS = 5
     cv2.COLOR_BGR2RGB = 4
 
@@ -51,7 +53,8 @@ def _fake_video_modules(n_frames, fps):
             return True
 
         def get(self, prop):
-            return fps
+            return {cv2.CAP_PROP_FPS: fps, cv2.CAP_PROP_FRAME_WIDTH: width,
+                    cv2.CAP_PROP_FRAME_HEIGHT: height}[prop]
 
         def read(self):
             if self.read_count >= n_frames:
@@ -84,6 +87,7 @@ def _fake_video_modules(n_frames, fps):
             self.closed = True
 
         def process(self, frame):
+            cv2.processed += 1
             return types.SimpleNamespace(pose_landmarks=landmarks, multi_face_landmarks=[landmarks])
 
     mp = types.ModuleType("mediapipe")
@@ -92,6 +96,7 @@ def _fake_video_modules(n_frames, fps):
     ultralytics = types.ModuleType("ultralytics")
     ultralytics.YOLO = FakeYOLO
     cv2.Processor = Processor
+    cv2.processed = 0
     return {"cv2": cv2, "mediapipe": mp, "ultralytics": ultralytics}
 
 
@@ -115,7 +120,7 @@ def test_video_stops_after_120_seconds(monkeypatch):
 
 
 def test_video_stops_after_300_sampled_frames(monkeypatch):
-    fakes = _fake_video_modules(n_frames=100_000, fps=1000.0)
+    fakes = _fake_video_modules(n_frames=100_000, fps=240.0)
     video = _import_fresh(monkeypatch, "video", fakes)
     result = video.VideoAnalyzer().analyze_video("fast.mp4")
     assert len(result["detections"]) == 300
@@ -395,3 +400,49 @@ def test_audio_within_header_limits_decodes(audio_module, monkeypatch, tmp_path,
     if not block_soundfile:  # librosa itself needs soundfile for WAV
         waveform, sample_rate = audio_module.decode_audio(str(path))
         assert sample_rate == rate
+
+
+def test_video_runs_pose_and_face_only_on_sampled_frames_and_keeps_no_landmarks(monkeypatch):
+    fakes = _fake_video_modules(n_frames=95, fps=30.0)
+    video = _import_fresh(monkeypatch, "video", fakes)
+    result = video.VideoAnalyzer().analyze_video("clip.mp4")
+    assert fakes["cv2"].processed == 8  # pose + face on frames 0, 30, 60, 90
+    assert "pose_data" not in result and "face_data" not in result
+    assert result["sampled_frames"] == 4
+    assert result["pose_detected_frames"] == 4
+    assert result["face_detected_frames"] == 4
+
+
+@pytest.mark.parametrize("fps", [float("nan"), float("inf"), 0.0, -5.0, 241.0, 1e9, None])
+def test_video_bad_fps_assumes_30_and_still_caps_frames(monkeypatch, fps):
+    fakes = _fake_video_modules(n_frames=100_000, fps=fps)
+    video = _import_fresh(monkeypatch, "video", fakes)
+    result = video.VideoAnalyzer().analyze_video("odd.mp4")
+    assert result["frame_count"] == 120 * 30
+    assert fakes["cv2"].last.read_count == 120 * 30
+
+
+@pytest.mark.parametrize("width,height", [(3840, 2160), (1921, 1080), (1920, 1081), (4000, 100)])
+def test_video_larger_than_1080p_is_refused(monkeypatch, width, height):
+    from app.ai_models.errors import InputDecodeError
+    fakes = _fake_video_modules(n_frames=10, fps=30.0, width=width, height=height)
+    video = _import_fresh(monkeypatch, "video", fakes)
+    with pytest.raises(InputDecodeError):
+        video.VideoAnalyzer().analyze_video("big.mp4")
+    assert fakes["cv2"].last.read_count == 0
+
+
+@pytest.mark.parametrize("width,height", [(1920, 1080), (1080, 1920), (1280, 720)])
+def test_video_up_to_1080p_is_accepted(monkeypatch, width, height):
+    fakes = _fake_video_modules(n_frames=10, fps=30.0, width=width, height=height)
+    video = _import_fresh(monkeypatch, "video", fakes)
+    assert video.VideoAnalyzer().analyze_video("ok.mp4")["frame_count"] == 10
+
+
+def test_video_frame_larger_than_header_claims_is_refused(monkeypatch):
+    from app.ai_models.errors import InputDecodeError
+    fakes = _fake_video_modules(n_frames=10, fps=30.0)
+    video = _import_fresh(monkeypatch, "video", fakes)
+    fakes["cv2"].VideoCapture.read = lambda self: (True, types.SimpleNamespace(shape=(2160, 3840, 3)))
+    with pytest.raises(InputDecodeError):
+        video.VideoAnalyzer().analyze_video("liar.mp4")
