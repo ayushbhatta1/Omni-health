@@ -70,6 +70,7 @@ See `.env.example` and `frontend/.env.example`. The backend reads these from the
 | `HOST` / `PORT` | `127.0.0.1` / `8000` | Bind address for `python -m app.main` |
 | `RELOAD` | `true` | Uvicorn auto-reload |
 | `VITE_API_URL` (frontend) | `http://localhost:8000` | API base URL. Public in the bundle; never put secrets in it |
+| `API_ORIGIN` (frontend `npm start`) | `VITE_API_URL` or `http://localhost:8000` | API origin allowed in the Express server's Content-Security-Policy `connect-src`; set it to match the `VITE_API_URL` the app was built with |
 
 ## Tests and checks
 
