@@ -42,7 +42,7 @@ _EMERGENCY = re.compile(r"""\b(
     (isn'?t|is\s+not|stopped|no\s+longer)\s+breathing | unable\s+to\s+breathe? |
     face\s+(is\s+)?droop(ing|y|s)? | drooping\s+face | slurr(ed|ing)\s+(speech|words) |
     (having|had|has|signs\s+of|symptoms\s+of)\s+(a\s+)?stroke | stroke\s+(symptoms|signs) |
-    (is\s+(this|it|that)|could\s+be|might\s+be|may\s+be)\s+a\s+stroke(?!\s+of\b) |
+    (is\s+(this|it|that)|could\s+be|might\s+be|may\s+be)\s+a\s+stroke(?![ \t]+of[ \t]+(luck|genius)\b) |
     sudden\s+(numbness|weakness) |
     seizures? | seizing | having\s+a\s+seizure |
     (severe|heavy|uncontrolled|profuse)\s+bleeding | bleeding\s+(heavily|badly|a\s+lot) |
@@ -69,7 +69,7 @@ _EMERGENCY = re.compile(r"""\b(
     chest\s+(feels|is)\s+(so\s+|very\s+|really\s+)?tight |
     (lips|face|skin)\s+(is\s+|are\s+)?(turning|turned|going)\s+blue |
     turn(ing|ed)\s+blue | (lips|face|skin)\s+(is\s+|are\s+)?blue | blue\s+(lips|face) |
-    (it'?s|it\s+is|that'?s)\s+a\s+stroke(?!\s+of\b) |
+    (it'?s|it\s+is|that'?s)\s+a\s+stroke(?![ \t]+of[ \t]+(luck|genius)\b) |
     worst\s+headache | took\s+too\s+many\s+(pills|tablets) |
     (taken|swallowed)\s+too\s+many\s+(pills|tablets)
 )\b""", re.VERBOSE)
