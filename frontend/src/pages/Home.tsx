@@ -1,110 +1,31 @@
-import React from 'react';
-import {
-  Box,
-  Container,
-  Heading,
-  Text,
-  SimpleGrid,
-  Button,
-  VStack,
-  Icon,
-  useColorModeValue,
-} from '@chakra-ui/react';
+import { Box, Container, Heading, LinkBox, LinkOverlay, SimpleGrid, Stack, Text, useColorModeValue } from '@chakra-ui/react';
 import { Link as RouterLink } from 'react-router-dom';
-import { FaCamera, FaMicrophone, FaVideo, FaFileAlt } from 'react-icons/fa';
 
-const features = [
-  {
-    title: 'Image Analysis',
-    description: 'Upload images for skin condition and eye disease detection',
-    icon: FaCamera,
-    path: '/analysis?type=image',
-  },
-  {
-    title: 'Audio Analysis',
-    description: 'Record or upload audio for breathing and cough analysis',
-    icon: FaMicrophone,
-    path: '/analysis?type=audio',
-  },
-  {
-    title: 'Video Analysis',
-    description: 'Upload videos for movement pattern and facial expression analysis',
-    icon: FaVideo,
-    path: '/analysis?type=video',
-  },
-  {
-    title: 'Text Analysis',
-    description: 'Describe your symptoms for AI-powered analysis',
-    icon: FaFileAlt,
-    path: '/analysis?type=text',
-  },
+const modes = [
+  ['image', 'Image', 'Submit a sample photo for image feature extraction.'],
+  ['audio', 'Audio', 'Send a short recording through the audio pipeline.'],
+  ['video', 'Video', 'Process a sample clip with the video analyzer.'],
+  ['text', 'Text', 'Enter a fictional symptom description.'],
 ];
 
-export const Home: React.FC = () => {
-  const bgColor = useColorModeValue('white', 'gray.800');
-  const borderColor = useColorModeValue('gray.200', 'gray.700');
-
+export function Home() {
+  const surface = useColorModeValue('white', 'gray.800');
   return (
-    <Container maxW="container.xl" py={8}>
-      <VStack spacing={8} align="stretch">
-        <Box textAlign="center" py={10}>
-          <Heading as="h1" size="2xl" mb={4}>
-            Welcome to Medical AI Assistant
-          </Heading>
-          <Text fontSize="xl" color="gray.600">
-            Your intelligent health monitoring companion
-          </Text>
+    <Container maxW="4xl" py={{ base: 7, md: 14 }}>
+      <Stack spacing={8}>
+        <Box borderLeftWidth="4px" borderColor="teal.500" pl={5}>
+          <Heading as="h1" mb={3}>Multimodal analysis lab</Heading>
+          <Text maxW="60ch">Explore four experimental pipelines with synthetic or de-identified inputs. These models have no established clinical accuracy.</Text>
         </Box>
-
-        <SimpleGrid columns={{ base: 1, md: 2, lg: 4 }} spacing={8}>
-          {features.map((feature, index) => (
-            <Box
-              key={index}
-              p={6}
-              bg={bgColor}
-              borderRadius="lg"
-              borderWidth="1px"
-              borderColor={borderColor}
-              _hover={{
-                transform: 'translateY(-4px)',
-                shadow: 'lg',
-              }}
-              transition="all 0.2s"
-            >
-              <VStack spacing={4} align="center">
-                <Icon as={feature.icon} w={10} h={10} color="medical.primary" />
-                <Heading as="h3" size="md">
-                  {feature.title}
-                </Heading>
-                <Text textAlign="center" color="gray.600">
-                  {feature.description}
-                </Text>
-                <Button
-                  as={RouterLink}
-                  to={feature.path}
-                  colorScheme="blue"
-                  variant="outline"
-                  width="full"
-                >
-                  Get Started
-                </Button>
-              </VStack>
-            </Box>
+        <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
+          {modes.map(([type, title, detail]) => (
+            <LinkBox as="article" key={type} bg={surface} borderWidth="1px" borderRadius="lg" p={6} _hover={{ borderColor: 'teal.500' }}>
+              <Heading as="h2" size="md" mb={2}><LinkOverlay as={RouterLink} to={'/analysis?type=' + type}>{title}</LinkOverlay></Heading>
+              <Text>{detail}</Text>
+            </LinkBox>
           ))}
         </SimpleGrid>
-
-        <Box textAlign="center" py={8}>
-          <Button
-            as={RouterLink}
-            to="/analysis"
-            size="lg"
-            colorScheme="blue"
-            leftIcon={<Icon as={FaCamera} />}
-          >
-            Start Analysis
-          </Button>
-        </Box>
-      </VStack>
+      </Stack>
     </Container>
   );
-}; 
+}
