@@ -355,3 +355,43 @@ def test_image_size_checked_before_load_even_without_pil_limit(monkeypatch, tmp_
     with pytest.raises(InputDecodeError):
         vision.open_image(str(path))
     assert loaded == []
+
+
+def _write_wav(path, channels, rate, seconds=0.1):
+    import wave
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(channels)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b"\x00\x00" * channels * int(rate * seconds))
+
+
+@pytest.mark.parametrize("block_soundfile", [False, True])
+@pytest.mark.parametrize("channels,rate", [(3, 16000), (6, 44100), (1, 96000), (2, 192000)])
+def test_audio_header_limits_refused_before_decoding(audio_module, monkeypatch, tmp_path,
+                                                     channels, rate, block_soundfile):
+    pytest.importorskip("librosa")
+    if block_soundfile:  # falls back to audioread
+        monkeypatch.setitem(sys.modules, "soundfile", None)
+    from app.ai_models.errors import InputDecodeError
+    import librosa
+    monkeypatch.setattr(librosa, "load", lambda *a, **k: pytest.fail("decoded despite header"))
+    path = tmp_path / "big.wav"
+    _write_wav(path, channels, rate)
+    with pytest.raises(InputDecodeError):
+        audio_module.decode_audio(str(path))
+
+
+@pytest.mark.parametrize("block_soundfile", [False, True])
+@pytest.mark.parametrize("channels,rate", [(1, 8000), (2, 44100), (2, 48000)])
+def test_audio_within_header_limits_decodes(audio_module, monkeypatch, tmp_path,
+                                            channels, rate, block_soundfile):
+    pytest.importorskip("librosa")
+    if block_soundfile:
+        monkeypatch.setitem(sys.modules, "soundfile", None)
+    path = tmp_path / "ok.wav"
+    _write_wav(path, channels, rate)
+    audio_module.check_audio_header(str(path))
+    if not block_soundfile:  # librosa itself needs soundfile for WAV
+        waveform, sample_rate = audio_module.decode_audio(str(path))
+        assert sample_rate == rate
