@@ -6,7 +6,6 @@ import { useOnline } from './hooks/useOnline';
 import { Home } from './pages/Home';
 
 const Analysis = lazy(() => import('./pages/Analysis'));
-const History = lazy(() => import('./pages/History'));
 
 export default function App() {
   const online = useOnline();
@@ -24,7 +23,6 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/analysis" element={<Analysis />} />
-            <Route path="/history" element={<History />} />
             <Route path="*" element={<div className="container page"><h1>Page not found</h1></div>} />
           </Routes>
         </Suspense>
