@@ -25,7 +25,7 @@ export function Loading({ label }: { label: string }) {
 
 const titles: Record<ApiError['kind'], string> = {
   offline: 'You are offline',
-  network: 'API not reachable',
+  network: 'Service not reachable',
   unavailable: 'Model unavailable',
   rejected: 'Input not accepted',
   server: 'Something went wrong',
@@ -42,7 +42,7 @@ export function ApiErrorMessage({ error, onRetry }: { error: ApiError; onRetry?:
     >
       <p>{error.message}</p>
       {error.kind === 'unavailable' && (
-        <p>The other input types may still work. Server setup is described in the project README.</p>
+        <p>The other input types may still work.</p>
       )}
     </StatusMessage>
   );

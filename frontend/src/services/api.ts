@@ -33,7 +33,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     response = await fetch(API_URL + path, init);
   } catch (err) {
     if (init?.signal?.aborted) throw err;
-    throw new ApiError('network', `Can't reach the analysis API at ${API_URL}. Check that it is running.`);
+    throw new ApiError('network', "The analysis service isn't reachable right now. Try again in a minute.");
   }
   if (response.ok) return (await response.json()) as T;
 
