@@ -1,14 +1,6 @@
-import axios from 'axios';
 import type { AnalysisHistory } from '../types';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
-
-const api = axios.create({
-  baseURL: API_URL,
-  headers: {
-    'Content-Type': 'application/json',
-  },
-});
+export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
 export interface AnalysisResponse {
   findings: string[];
@@ -20,54 +12,65 @@ export interface AnalysisResponse {
   urgent_message?: string | null;
 }
 
-export const analyzeImage = async (file: File): Promise<AnalysisResponse> => {
-  const formData = new FormData();
-  formData.append('file', file);
-  
-  const response = await api.post<AnalysisResponse>('/analyze/image', formData, {
-    headers: {
-      'Content-Type': 'multipart/form-data',
-    },
+export type ApiErrorKind = 'offline' | 'network' | 'unavailable' | 'rejected' | 'server';
+
+/** An API failure with a message that is safe to show as-is. */
+export class ApiError extends Error {
+  readonly kind: ApiErrorKind;
+  readonly status?: number;
+
+  constructor(kind: ApiErrorKind, message: string, status?: number) {
+    super(message);
+    this.kind = kind;
+    this.status = status;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new ApiError('offline', 'You appear to be offline. Reconnect and try again.');
+  }
+  let response: Response;
+  try {
+    response = await fetch(API_URL + path, init);
+  } catch {
+    throw new ApiError('network', `Can't reach the analysis API at ${API_URL}. Check that it is running.`);
+  }
+  if (response.ok) return (await response.json()) as T;
+
+  // The API always answers errors with {"detail": "<message safe to show>"}
+  let detail = '';
+  try {
+    const body = await response.json();
+    if (typeof body?.detail === 'string') detail = body.detail;
+  } catch {
+    // Not JSON (for example a proxy error page)
+  }
+  if (response.status === 503) {
+    throw new ApiError('unavailable', detail || 'This model is not available on the server.', 503);
+  }
+  if (response.status >= 400 && response.status < 500) {
+    throw new ApiError('rejected', detail || 'The API rejected this input.', response.status);
+  }
+  throw new ApiError('server', 'The API hit an internal error. Try again later.', response.status);
+}
+
+const upload = (path: string) => (file: File) => {
+  const body = new FormData();
+  body.append('file', file);
+  return request<AnalysisResponse>(path, { method: 'POST', body });
+};
+
+export const analyzeImage = upload('/analyze/image');
+export const analyzeAudio = upload('/analyze/audio');
+export const analyzeVideo = upload('/analyze/video');
+
+export const analyzeText = (text: string) =>
+  request<AnalysisResponse>('/analyze/text', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
   });
-  
-  return response.data;
-};
 
-export const analyzeAudio = async (file: File): Promise<AnalysisResponse> => {
-  const formData = new FormData();
-  formData.append('file', file);
-  
-  const response = await api.post<AnalysisResponse>('/analyze/audio', formData, {
-    headers: {
-      'Content-Type': 'multipart/form-data',
-    },
-  });
-  
-  return response.data;
-};
-
-export const analyzeVideo = async (file: File): Promise<AnalysisResponse> => {
-  const formData = new FormData();
-  formData.append('file', file);
-  
-  const response = await api.post<AnalysisResponse>('/analyze/video', formData, {
-    headers: {
-      'Content-Type': 'multipart/form-data',
-    },
-  });
-  
-  return response.data;
-};
-
-export const analyzeText = async (text: string): Promise<AnalysisResponse> => {
-  const response = await api.post<AnalysisResponse>('/analyze/text', { text });
-  return response.data;
-};
-
-// The History page needs id, type and date for each entry. The backend's
-// /history is still a placeholder that returns [], so when it's implemented it
-// must return these fields too (see AnalysisHistory in ../types).
-export const getAnalysisHistory = async (): Promise<AnalysisHistory[]> => {
-  const response = await api.get<AnalysisHistory[]>('/history');
-  return response.data;
-}; 
+// The backend keeps no history, so /history currently always returns [].
+export const getAnalysisHistory = () => request<AnalysisHistory[]>('/history');

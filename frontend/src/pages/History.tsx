@@ -1,140 +1,50 @@
-import React, { useEffect, useState } from 'react';
-import {
-  Box,
-  Container,
-  Heading,
-  Text,
-  VStack,
-  Table,
-  Thead,
-  Tbody,
-  Tr,
-  Th,
-  Td,
-  Badge,
-  useToast,
-} from '@chakra-ui/react';
-import { getAnalysisHistory } from '../services/api';
-import { LoadingSpinner } from '../components/LoadingSpinner';
-import { ErrorMessage } from '../components/ErrorMessage';
-import { formatDate } from '../utils/formatting';
+import { useCallback, useEffect, useState } from 'react';
+import { ApiError, getAnalysisHistory } from '../services/api';
+import { ApiErrorMessage, Loading, StatusMessage } from '../components/StatusMessage';
 import type { AnalysisHistory } from '../types';
 
-export const History: React.FC = () => {
-  const [history, setHistory] = useState<AnalysisHistory[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const toast = useToast();
+const formatDate = (value: Date | string) =>
+  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 
-  const fetchHistory = async () => {
-    setIsLoading(true);
+export default function History() {
+  const [history, setHistory] = useState<AnalysisHistory[] | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+
+  const load = useCallback(async () => {
+    setHistory(null);
     setError(null);
-
     try {
-      const data = await getAnalysisHistory();
-      setHistory(data);
+      setHistory(await getAnalysisHistory());
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch analysis history');
-      toast({
-        title: 'Error',
-        description: 'Failed to load analysis history',
-        status: 'error',
-        duration: 5000,
-        isClosable: true,
-      });
-    } finally {
-      setIsLoading(false);
+      setError(err instanceof ApiError ? err : new ApiError('server', 'Could not load history.'));
     }
-  };
-
-  useEffect(() => {
-    fetchHistory();
   }, []);
 
-  const getTypeColor = (type: string) => {
-    switch (type) {
-      case 'image':
-        return 'blue';
-      case 'audio':
-        return 'green';
-      case 'video':
-        return 'purple';
-      case 'text':
-        return 'orange';
-      default:
-        return 'gray';
-    }
-  };
+  useEffect(() => { void load(); }, [load]);
 
   return (
-    <Container maxW="container.xl" py={8}>
-      <VStack spacing={8} align="stretch">
-        <Box>
-          <Heading as="h1" size="xl" mb={2}>
-            Analysis History
-          </Heading>
-          <Text color="gray.600">
-            The research API currently keeps no analysis history.
-          </Text>
-        </Box>
-
-        {isLoading && <LoadingSpinner message="Loading history..." />}
-
-        {error && (
-          <ErrorMessage
-            title="History Error"
-            message={error}
-            onRetry={fetchHistory}
-          />
+    <div className="container page">
+      <h1>History</h1>
+      <p className="lead">The API keeps no analysis history, so this list stays empty by design.</p>
+      <div aria-live="polite">
+        {!history && !error && <Loading label="Loading history" />}
+        {error && <ApiErrorMessage error={error} onRetry={load} />}
+        {history?.length === 0 && (
+          <StatusMessage title="No saved results">
+            <p>Results are shown once and are not stored anywhere.</p>
+          </StatusMessage>
         )}
-
-        {!isLoading && !error && history.length === 0 && <Text>No saved results.</Text>}
-
-        {!isLoading && !error && history.length > 0 && (
-          <Box overflowX="auto">
-            <Table variant="simple">
-              <Thead>
-                <Tr>
-                  <Th>Date</Th>
-                  <Th>Type</Th>
-                  <Th>Findings</Th>
-                  <Th>Recommendations</Th>
-                </Tr>
-              </Thead>
-              <Tbody>
-                {history.map((item) => (
-                  <Tr key={item.id}>
-                    <Td>{formatDate(new Date(item.date))}</Td>
-                    <Td>
-                      <Badge colorScheme={getTypeColor(item.type)}>
-                        {item.type}
-                      </Badge>
-                    </Td>
-                    <Td>
-                      <VStack align="start" spacing={1}>
-                        {item.findings.map((finding, index) => (
-                          <Text key={index} fontSize="sm">
-                            • {finding}
-                          </Text>
-                        ))}
-                      </VStack>
-                    </Td>
-                    <Td>
-                      <VStack align="start" spacing={1}>
-                        {item.recommendations.map((recommendation, index) => (
-                          <Text key={index} fontSize="sm">
-                            • {recommendation}
-                          </Text>
-                        ))}
-                      </VStack>
-                    </Td>
-                  </Tr>
-                ))}
-              </Tbody>
-            </Table>
-          </Box>
+        {history && history.length > 0 && (
+          <ul className="history-list">
+            {history.map(item => (
+              <li key={item.id} className="card">
+                <p className="muted">{formatDate(item.date)} · {item.type}</p>
+                <ul className="result__list">{item.findings.map((f, i) => <li key={i}>{f}</li>)}</ul>
+              </li>
+            ))}
+          </ul>
         )}
-      </VStack>
-    </Container>
+      </div>
+    </div>
   );
-}; 
+}
