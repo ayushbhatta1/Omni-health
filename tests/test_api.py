@@ -99,3 +99,32 @@ def test_untrained_confidence_is_hidden():
     assert not any("confidence" in f for f in res.findings)
     assert res.findings == [main.NO_ANALYSIS_FINDING]
     assert res.recommendations == [main.NO_ANALYSIS_RECOMMENDATION]
+
+
+@pytest.mark.parametrize("path", ["/analyze/text", "/analyze"])
+def test_model_errors_omit_private_details(path, monkeypatch):
+    def fake_result(**kwargs):
+        return {"text_analysis": {"error": "private sample detail"}}
+    monkeypatch.setattr(main.ai_orchestrator, "analyze_input", fake_result)
+    payload = {"json": {"text": "sample"}} if path.endswith("text") else {"data": {"text": "sample"}}
+    response = client.post(path, **payload)
+    assert response.status_code == 422
+    assert "private sample detail" not in response.text
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_success_and_history_prevent_caching():
+    assert client.get("/history").headers["cache-control"] == "no-store"
+    assert client.post("/analyze/text", json={"text": "sample"}).headers["cache-control"] == "no-store"
+
+
+def test_result_summary_keeps_feature_vectors_and_landmarks_out_of_ui():
+    results = {
+        "vision_analysis": {"features": [[123.456]], "detections": [[123.456]]},
+        "audio_analysis": {"features": [[123.456]], "duration": 1.25},
+        "video_analysis": {"face_data": [[123.456]], "frame_count": 3},
+    }
+    body = main._to_response(results)
+    assert body.findings == [
+        "Image features extracted.", "Recording duration: 1.2 seconds.", "Video frames processed: 3.",
+    ]
