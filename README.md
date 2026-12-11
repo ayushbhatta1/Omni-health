@@ -69,7 +69,7 @@ See `.env.example` and `frontend/.env.example`. The backend reads these from the
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:4173` | Comma-separated CORS origins. `*` is ignored |
+| `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173,http://localhost:3000,http://127.0.0.1:3000` | Comma-separated CORS origins (Vite dev, Vite preview, `npm start`). `*` is ignored |
 | `OMNI_ACCESS_TOKEN` / `OMNI_RAW_TOKEN` | Unset | Independent bearer credentials for summaries and raw research output |
 | `OMNI_REQUESTS_PER_MINUTE` | 24 | Rolling quota per scope and worker |
 | `MAX_UPLOAD_MB` | `10` | Upload size limit |

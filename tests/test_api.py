@@ -672,3 +672,55 @@ def test_inspection_preserves_red_flag_guard_and_skips_models():
     urgent = client.post("/analyze/text?inspect=true", json={"text": "chest pain"}).json()
     assert urgent["urgent"]
     assert len(main.ai_orchestrator.calls) == before
+
+
+def test_malformed_json_gets_plain_message():
+    res = client.post("/analyze/text", content=b'{"text": ',
+                      headers={"content-type": "application/json"})
+    assert res.status_code == 422
+    assert res.json() == {"detail": "Request body must be valid JSON."}
+
+
+def test_missing_field_is_named():
+    res = client.post("/analyze/text", json={})
+    assert res.status_code == 422
+    assert res.json() == {"detail": "Invalid request: check the text field."}
+
+
+def test_default_cors_allows_npm_start_and_127_origins():
+    for origin in ("http://localhost:3000", "http://127.0.0.1:3000", "http://127.0.0.1:5173"):
+        assert origin in main.ALLOWED_ORIGINS
+
+
+def test_combined_endpoint_text_too_long_is_413():
+    calls = len(main.ai_orchestrator.calls)
+    res = client.post("/analyze", data={"text": "x" * (main.MAX_TEXT_CHARS + 1)})
+    assert res.status_code == 413
+    assert len(main.ai_orchestrator.calls) == calls
+
+
+@pytest.mark.parametrize("field,name,ctype,sample", [
+    ("audio", "a.wav", "audio/wav", WAV),
+    ("video", "v.webm", "video/webm", b"\x1a\x45\xdf\xa3" + b"\x00" * 12),
+])
+def test_combined_endpoint_saves_and_cleans_audio_video(monkeypatch, field, name, ctype, sample):
+    seen = {}
+
+    def record(**kwargs):
+        seen.update(kwargs)
+        seen["exists"] = os.path.exists(kwargs[f"{field}_path"])
+        return {"audio_analysis": None, "recommendations": []}
+    monkeypatch.setattr(main.ai_orchestrator, "analyze_input", record)
+    res = client.post("/analyze", files={field: (name, sample, ctype)})
+    assert res.status_code == 200
+    assert seen["exists"] and seen[f"{field}_path"].endswith(os.path.splitext(name)[1])
+    assert not os.path.exists(seen[f"{field}_path"])
+
+
+def test_jsonable_branches():
+    class WithToList:
+        def tolist(self):
+            return [1, 2]
+    assert main._jsonable({"a": WithToList(), "b": (x for x in (1, "s")), "c": object(),
+                           "d": None, "face_data": [1]}) == {
+        "a": [1, 2], "b": [1, "s"], "c": None, "d": None}
