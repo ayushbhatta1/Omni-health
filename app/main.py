@@ -23,10 +23,13 @@ app = FastAPI(title="Medical AI Assistant API")
 
 
 # CORS: only the listed frontend origins (comma-separated in ALLOWED_ORIGINS).
+# Defaults: Vite dev (5173), Vite preview (4173) and `npm start` (3000).
 # The API uses no cookies, so credentials stay off.
+DEFAULT_ORIGINS = ",".join(f"http://{host}:{port}" for port in (5173, 4173, 3000)
+                           for host in ("localhost", "127.0.0.1"))
 ALLOWED_ORIGINS = [
     o.strip()
-    for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:4173").split(",")
+    for o in os.getenv("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",")
     if o.strip() and o.strip() != "*"
 ]
 
@@ -216,10 +219,14 @@ async def http_error(request: Request, exc: StarletteHTTPException):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
-    # FastAPI's default body echoes the submitted input, which may be symptoms
-    fields = sorted({".".join(str(p) for p in e.get("loc", ())[1:]) or "body"
-                     for e in exc.errors()})
-    return _error(422, "Invalid request: check " + ", ".join(fields))
+    # FastAPI's default body echoes the submitted input, which may be symptoms.
+    # A JSON decode error's loc ends in a byte offset, which means nothing to a user.
+    errors = exc.errors()
+    if any(e.get("type") == "json_invalid" for e in errors):
+        return _error(422, "Request body must be valid JSON.")
+    fields = sorted({".".join(str(p) for p in e.get("loc", ())[1:]) or "body" for e in errors})
+    noun = "field" if len(fields) == 1 else "fields"
+    return _error(422, f"Invalid request: check the {', '.join(fields)} {noun}.")
 
 
 @app.exception_handler(InputDecodeError)
