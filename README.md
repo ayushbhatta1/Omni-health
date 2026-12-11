@@ -64,7 +64,7 @@ See `.env.example` and `frontend/.env.example`. The backend reads these from the
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:4173` | Comma-separated CORS origins. `*` is ignored |
+| `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173,http://localhost:3000,http://127.0.0.1:3000` | Comma-separated CORS origins (Vite dev, Vite preview, `npm start`). `*` is ignored |
 | `MAX_UPLOAD_MB` | `10` | Upload size limit |
 | `HOST` / `PORT` | `127.0.0.1` / `8000` | Bind address for `python -m app.main` |
 | `RELOAD` | `true` | Uvicorn auto-reload |
