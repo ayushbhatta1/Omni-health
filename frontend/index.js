@@ -78,16 +78,23 @@ app.use((req, res, next) => {
   next();
 });
 
-app.get('/test', (req, res) => {
-  res.send('<h1>Backend Server is Alive 🚀</h1>');
-});
-
 // Serve static files from the dist directory
 app.use(express.static(join(__dirname, 'dist')));
 
 // Routes
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'Server is running' });
+});
+
+// Missing files and API paths get a plain 404; only navigation-style paths
+// (no file extension in the last segment) fall back to the React app.
+app.use((req, res, next) => {
+  const lastSegment = req.path.split('/').pop();
+  if (/^\/(assets|api)(\/|$)/.test(req.path) || lastSegment.includes('.')) {
+    res.status(404).type('text/plain').send('Not Found');
+    return;
+  }
+  next();
 });
 
 // Serve the React app for all other routes

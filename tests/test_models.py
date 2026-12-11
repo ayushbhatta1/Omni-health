@@ -477,3 +477,77 @@ def test_text_inference_runs_without_grad_and_is_not_called_confidence(monkeypat
     assert "confidence" not in result
     assert result["model_status"] == "experimental, not a trained classifier"
     assert len(result["experimental_scores"][0]) == 2
+
+
+def _real_orchestrator_module():
+    # test_api.py swaps a fake into sys.modules, so load the real file directly
+    spec = importlib.util.spec_from_file_location(
+        "app.ai_models._orchestrator_dispatch_test",
+        os.path.join(ROOT, "app", "ai_models", "orchestrator.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class _RecordingAnalyzer:
+    def __init__(self, method, calls):
+        setattr(self, method, lambda arg: calls.append((method, arg)) or {"from": method})
+
+
+def test_orchestrator_routes_each_modality_to_its_analyzer(monkeypatch):
+    module = _real_orchestrator_module()
+    calls, loaded = [], []
+    methods = {"text": "analyze_symptoms", "image": "analyze_image",
+               "audio": "analyze_audio", "video": "analyze_video"}
+
+    def fake_load(modality, mod, cls):
+        loaded.append(modality)
+        return _RecordingAnalyzer(methods[modality], calls)
+    monkeypatch.setattr(module, "_load", fake_load)
+    orchestrator = module.AIOrchestrator()
+
+    assert orchestrator.analyze_input(audio_path="a.wav")["audio_analysis"] == {
+        "from": "analyze_audio"}
+    assert loaded == ["audio"]  # other modalities are not loaded
+    results = orchestrator.analyze_input(text="t", image_path="i.png", audio_path="a.wav",
+                                         video_path="v.mp4")
+    assert results["text_analysis"] == {"from": "analyze_symptoms"}
+    assert results["vision_analysis"] == {"from": "analyze_image"}
+    assert results["video_analysis"] == {"from": "analyze_video"}
+    assert calls[1:] == [("analyze_symptoms", "t"), ("analyze_image", "i.png"),
+                         ("analyze_audio", "a.wav"), ("analyze_video", "v.mp4")]
+    assert sorted(loaded) == ["audio", "image", "text", "video"]
+    assert results["differential_diagnosis"] == [] and results["recommendations"] == []
+    assert orchestrator.analyze_input()["text_analysis"] is None
+
+
+@pytest.mark.parametrize("kwargs,modality", [
+    ({"text": "t"}, "text"), ({"image_path": "i.png"}, "image"),
+    ({"audio_path": "a.wav"}, "audio"), ({"video_path": "v.mp4"}, "video")])
+def test_orchestrator_propagates_analyzer_errors(monkeypatch, kwargs, modality):
+    from app.ai_models.errors import InputDecodeError, ModelUnavailableError
+    module = _real_orchestrator_module()
+
+    def unavailable(mod_name, mod, cls):
+        raise ModelUnavailableError(mod_name)
+    monkeypatch.setattr(module, "_load", unavailable)
+    with pytest.raises(ModelUnavailableError) as excinfo:
+        module.AIOrchestrator().analyze_input(**kwargs)
+    assert excinfo.value.modality == modality
+
+    for exc in (InputDecodeError(modality), RuntimeError("bug")):
+        class Failing:
+            def __getattr__(self, name, exc=exc):
+                def fail(arg):
+                    raise exc
+                return fail
+        monkeypatch.setattr(module, "_load", lambda *a: Failing())
+        with pytest.raises(type(exc)):
+            module.AIOrchestrator().analyze_input(**kwargs)
+
+
+def test_load_failure_becomes_model_unavailable(monkeypatch):
+    from app.ai_models.errors import ModelUnavailableError
+    module = _real_orchestrator_module()
+    with pytest.raises(ModelUnavailableError):
+        module._load("text", ".does_not_exist", "Nothing")
