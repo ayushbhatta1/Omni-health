@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Routes, Route } from 'react-router-dom';
+import { ResearchAccess } from './components/ResearchAccess';
 import { Navigation } from './components/Navigation';
 import { Loading } from './components/StatusMessage';
 import { useOnline } from './hooks/useOnline';
@@ -28,7 +29,7 @@ export default function App() {
         <Suspense fallback={<div className="container page"><Loading label="Loading page" /></div>}>
           <Routes>
             <Route path="/" element={<Home />} />
-            <Route path="/analysis" element={<Analysis />} />
+            <Route path="/analysis" element={<ResearchAccess><Analysis /></ResearchAccess>} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
