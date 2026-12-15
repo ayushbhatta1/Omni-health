@@ -13,7 +13,8 @@ A local research prototype for exploring how text, images, audio and video pass 
 | POST /analyze/text | JSON `{"text": "..."}`, up to 5,000 characters |
 | POST /analyze/image, /analyze/audio, /analyze/video | Multipart file named `file`. Image: PNG, JPEG, GIF. Audio: MP3, WAV, OGG, M4A. Video: MP4, MOV, AVI, WebM. Returns a compact summary |
 | POST /analyze | Multipart text, image, audio or video. Returns raw research output, potentially including embeddings and detection boxes (never raw body or face landmarks; video returns only counts) |
-| GET /health | Process health |
+| GET /session | Authenticate a summary token. Returns the scope only |
+| GET /health | Public process health |
 
 Errors: 400 empty input, 413 too large, 415 unsupported file type or content that does not match it, 422 invalid request or input the analyzer could not process, 503 model not installed, 500 internal error (generic message only).
 
@@ -27,14 +28,18 @@ The API, the red-flag guard and the tests run without any ML packages. Python 3.
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-web.txt
+# Generate a summary token in your local shell and share it privately with the researcher.
+export OMNI_ACCESS_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
 python -m app.main
 ```
 
-Without the ML extras every analysis endpoint returns 503, except red-flag text, which still gets the urgent-help message.
+The workspace asks for the summary token before accepting inputs. The default **Inspect input** method performs a text count or media signature/size check using the web dependencies only. Select **Run experimental model** to invoke a model. Missing packages or weights return 503. The existing text red-flag screen runs in both modes.
+
+For direct requests, provide the token in the Authorization bearer header. Supplying a token in a URL could put it into access logs. The four summary routes support the optional query parameter `inspect=true`. The raw `POST /analyze` endpoint accepts a separate token configured in `OMNI_RAW_TOKEN`. Leave this variable unset to disable raw access. Each token needs at least 32 characters. The example placeholders and identical summary/raw keys fail closed.
 
 ### ML extras
 
-`requirements.txt` adds Transformers, PyTorch, Ultralytics, MediaPipe, OpenCV and librosa. Its pins (numpy 1.26.2, scipy 1.11.4, mediapipe 0.10.21) need **Python 3.10 to 3.12**; they do not install on 3.13. They need several GB of disk.
+`requirements.txt` adds Transformers, PyTorch, Ultralytics, MediaPipe, OpenCV and librosa. Use **Python 3.11 or 3.12** for this optional stack. Pillow 13 requires Python 3.11 or newer, and the pinned SciPy and MediaPipe releases limit the upper version. The web-only installation remains separate. They need several GB of disk.
 
 ```bash
 python3.12 -m venv .venv-ml
@@ -65,6 +70,8 @@ See `.env.example` and `frontend/.env.example`. The backend reads these from the
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173,http://localhost:3000,http://127.0.0.1:3000` | Comma-separated CORS origins (Vite dev, Vite preview, `npm start`). `*` is ignored |
+| `OMNI_ACCESS_TOKEN` / `OMNI_RAW_TOKEN` | Unset | Independent bearer credentials for summaries and raw research output |
+| `OMNI_REQUESTS_PER_MINUTE` | 24 | Rolling quota per scope and worker |
 | `MAX_UPLOAD_MB` | `10` | Upload size limit |
 | `HOST` / `PORT` | `127.0.0.1` / `8000` | Bind address for `python -m app.main` |
 | `RELOAD` | `true` | Uvicorn auto-reload |
@@ -76,6 +83,7 @@ See `.env.example` and `frontend/.env.example`. The backend reads these from the
 ```bash
 pip install -r requirements-test.txt
 python -m pytest -q tests
+python scripts/evaluate_intake.py
 
 cd frontend
 npm run typecheck        # tsc for the app and the Vite config
@@ -95,7 +103,7 @@ The mobile browser smoke check covers all four input modes using a built fronten
 
 ## Privacy
 
-- Text is processed in memory. Uploaded files are checked against a per-modality type allow-list and size limit (`MAX_UPLOAD_MB`, default 10), written to a temporary file with a random name, and deleted in a `finally` block when processing ends, including on errors.
+- Text is processed in memory. Uploaded files are checked against a per-modality type allow-list and size limit (`MAX_UPLOAD_MB`, default 10), written to a temporary file with a random name, and deleted in a `finally` block when processing ends, including on handled errors. Inspection skips this model file copy. Multipart parsing can spool to the OS temporary directory.
 - The API has no database, accounts or history store.
 - The API does not log request bodies, file contents, symptoms or results. Unhandled errors log only the exception type, method and path, and clients get a generic message. Uvicorn's access log records method, path and status code.
 - Analysis responses are sent with `Cache-Control: no-store`. The frontend keeps the latest result only in page memory.
@@ -106,6 +114,27 @@ The mobile browser smoke check covers all four input modes using a built fronten
 
 The text classifier has an untrained (randomly initialised) classification head, so its output is not a confidence: the API labels it `"model_status": "experimental, not a trained classifier"` and returns it as `experimental_scores`, and symptom extraction is incomplete. General image, pose and audio features do not establish clinical findings. The UI omits raw vectors and confidence percentages. The legacy combined endpoint returns research data and should run only in a trusted environment. Analysis responses request no HTTP caching. Hosts, proxies and clients can have their own storage and logging policies.
 
-Upload checks require the file extension, the declared content type and the leading bytes (magic number) to agree, and images are opened with only the PNG, JPEG and GIF decoders. A file that starts right can still be malformed further in, so the media decoders still see untrusted bytes. `frontend/package.json` still lists Chakra UI, MUI, axios and other packages that the redesigned UI no longer imports; removing them needs a lockfile refresh with network access.
+Upload checks require the file extension, the declared content type and the leading bytes (magic number) to agree, and images are opened with only the PNG, JPEG and GIF decoders. A file that starts right can still be malformed further in, so the media decoders still see untrusted bytes.
 
-The development API is unauthenticated and loads large models. Keep it bound to loopback. A shared deployment would need authentication, quotas, media processing resource limits, independent dependency review and privacy review. A model-backed smoke test with synthetic inputs and reproducible weight versions is the next validation milestone.
+## Operating the research workspace
+
+Use one API process behind a trusted TLS reverse proxy or on loopback. Never place a raw token in the browser or in a Vite build. Keys are operator-issued capabilities for a small trusted lab. Multiple workers have independent quotas; a multi-tenant deployment needs identity-bound tokens and shared admission accounting. Up to eight authenticated uploads enter parsing concurrently. The existing model pool admits two concurrent inferences and four queued jobs. The rolling quota returns 429 with Retry-After. Reserve enough temporary disk and restrict the service user's filesystem permissions.
+
+There is no server history or deletion database. Locking the workspace or refreshing clears the browser token; leaving a form discards that form's result. Normal model requests remove application-owned temporary uploads on exit. For abnormal host termination, configure a dedicated OS temporary directory (TMPDIR) owned by the service user and clean it after stopping the service; use ephemeral storage or encrypted scratch as appropriate. Turn off request body/header capture at any proxy. Rotate tokens out of band and restart the API. Roll back by reverting the PR branch in a separate review; retain loopback isolation if reverting the access controls.
+
+## Evaluation and model availability
+
+| Adapter | Implemented signal | Evaluation limits |
+| --- | --- | --- |
+| Text | Bio_ClinicalBERT tokenization and an untrained classification head; independent keyword emergency screen | Generic text count works offline. Classifier outputs are experimental; no diagnostic calibration or labelled holdout |
+| Image | CLIP features and YOLO detections from supported image decoders capped at 40 million pixels | Signature inspection works offline. Generic object detections do not establish disease |
+| Audio | 16 kHz mono resampling and wav2vec2 embeddings; 60-second cap | Signature inspection works offline. No validated cough or breathing classifier |
+| Video | MediaPipe and YOLO frame processing with dimension, duration and sample limits; summaries with counts | Container inspection works offline. No validated medical event detector |
+
+`scripts/evaluate_intake.py` sends a generated pixel, silence, a one-frame synthetic black clip and a fictional note to the real authenticated app. All four returned HTTP 200 in inspection mode. No model weights or patient datasets were used. The clinical evaluation remains unperformed. The full-model CI job checks imports and adapter tests independently from the fast web job. Error handling, request isolation and explicit uncertainty can be verified without downloading models.
+
+The root Node manifest serves only the historical welcome endpoint. Start the actual workspace from `frontend/` and the API from the repository root.
+
+### Browser evidence
+
+[Home before](docs/screenshots/home-before.png) · [Home after](docs/screenshots/home-after.png) · [Authenticated synthetic inspection](docs/screenshots/inspection.png)
