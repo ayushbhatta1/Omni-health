@@ -2,14 +2,12 @@ from fastapi import FastAPI, File, UploadFile, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Optional, List
-import logging
 import os
 import tempfile
 from .ai_models.orchestrator import AIOrchestrator
 
 app = FastAPI(title="Medical AI Assistant API")
 
-logger = logging.getLogger(__name__)
 
 # Configure CORS. Browsers reject "*" together with credentials, and the API uses no
 # cookies, so list the frontend origins explicitly (comma-separated in ALLOWED_ORIGINS).
@@ -34,10 +32,6 @@ MAX_TEXT_CHARS = 5000
 ai_orchestrator = AIOrchestrator()
 
 DISCLAIMER = "This is not a substitute for professional medical advice. Always consult a healthcare professional."
-
-# The text model's classification head is not trained (Bio_ClinicalBERT is loaded
-# with a fresh, random head), so its softmax "confidence" is noise. Never show it.
-UNTRAINED_FIELDS = {"confidence"}
 
 NO_ANALYSIS_FINDING = "Automated analysis isn't available for this input yet."
 NO_ANALYSIS_RECOMMENDATION = "Please talk to a healthcare professional about your symptoms."
@@ -85,27 +79,39 @@ def _cleanup(path: Optional[str]):
         os.remove(path)
 
 
-def _to_response(results: dict) -> AnalysisResponse:
-    """Convert orchestrator results to the frontend AnalysisResponse shape."""
-    if "error" in results:
-        return AnalysisResponse(
-            findings=[f"Error: {results['error']}"],
-            recommendations=["Please try again or consult a healthcare professional."],
-            confidence=0.0,
-        )
+@app.middleware("http")
+async def private_analysis_responses(request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/analyze") or request.url.path == "/history":
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
+
+def _check_model_errors(results: dict):
+    """Analyzer errors can include submitted text, filenames and local paths."""
+    if "error" in results or any(
+        isinstance(value, dict) and "error" in value for value in results.values()
+    ):
+        raise HTTPException(status_code=422, detail="The analyzer could not process this input.")
+
+
+def _to_response(results: dict) -> AnalysisResponse:
+    """Return compact summaries for the UI and keep raw vectors in the research API."""
+    _check_model_errors(results)
     findings = []
     for key in ("text_analysis", "vision_analysis", "audio_analysis", "video_analysis"):
         analysis = results.get(key)
-        if analysis:
-            if isinstance(analysis, dict):
-                for k, v in analysis.items():
-                    if k in UNTRAINED_FIELDS:
-                        continue
-                    if v:
-                        findings.append(f"{k}: {v}")
-            elif isinstance(analysis, str):
-                findings.append(analysis)
+        if isinstance(analysis, str) and analysis:
+            findings.append(analysis)
+        elif isinstance(analysis, dict):
+            if isinstance(analysis.get("summary"), str) and analysis["summary"]:
+                findings.append(analysis["summary"])
+            if key == "vision_analysis" and analysis.get("features"):
+                findings.append("Image features extracted.")
+            if key == "audio_analysis" and isinstance(analysis.get("duration"), (int, float)):
+                findings.append(f"Recording duration: {analysis['duration']:.1f} seconds.")
+            if key == "video_analysis" and isinstance(analysis.get("frame_count"), int):
+                findings.append(f"Video frames processed: {analysis['frame_count']}.")
 
     for diag in results.get("differential_diagnosis", []):
         if isinstance(diag, dict):
@@ -219,13 +225,12 @@ async def analyze_input(
             audio_path=audio_path,
             video_path=video_path
         )
+        _check_model_errors(results)
         return results
     except HTTPException:
         raise
     except Exception:
-        # Log the details server-side; don't send stack details to the browser
-        logger.exception("Multimodal analysis failed")
-        return {"error": "Analysis failed"}
+        raise HTTPException(status_code=500, detail="Analysis failed") from None
     finally:
         _cleanup(image_path)
         _cleanup(audio_path)

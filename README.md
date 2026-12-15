@@ -1,171 +1,66 @@
-# Omni-health
+# Omni Health Lab
 
-A state-of-the-art, multimodal medical AI system designed to detect early signs of various diseases through analysis of text, audio, images, and video inputs.
+A local research prototype for exploring how text, images, audio and video pass through a multimodal processing API. The React workspace accepts synthetic or de-identified samples and displays a compact processing summary. The models have no established diagnostic accuracy. Use the project for engineering demonstrations and keep patient information out of it.
 
-## Features
+## Architecture
 
-- **Visual Analysis**: Detect abnormalities from images (skin, eyes, tongue, nails), scans (X-ray, MRI, CT), rashes, moles, body posture, lesions, discoloration
-- **Audio Analysis**: Detect signs of respiratory issues, vocal tremors, cough patterns, speech changes
-- **Video/Gait Analysis**: Analyze eye movement, body motion, tremors, facial symmetry, and behavioral signs
-- **Textual Reasoning**: Understand symptoms, lifestyle, genetic risk, family history, and prior medical conditions
-- **Adaptive Interviewing**: Ask relevant follow-up questions based on observed or reported data
-- **Early Cancer Detection**: Identify warning signs of various cancers from multimodal data
+React, TypeScript, Vite and Chakra UI provide the sample intake and results screens. FastAPI validates the request, writes a temporary file for media and calls a Python orchestrator. Its adapters use Transformers, PyTorch, YOLO and MediaPipe. The temporary upload is removed after processing. The app has no accounts, database or persistent history.
 
-## Prerequisites
+## Local setup
 
-- Python 3.8+
-- CUDA-capable GPU (recommended for optimal performance)
-- 16GB+ RAM
-- 50GB+ free disk space
+Use Python 3.11 for the pinned ML dependencies and Node 22.12 or later for the frontend. Install the size-intensive ML packages and weights on a machine with enough storage. Each modality loads its dependencies and weights on first use. For a lightweight API startup, install `requirements-web.txt` in its own environment and run `python -m app.main`. The health and history routes work without model packages. CI and the full runtime share the same web dependency file.
 
-## Installation
-
-1. Clone the repository:
 ```bash
-git clone https://github.com/yourusername/Omni-health.git
-cd Omni-health
-```
-
-2. Create and activate a virtual environment:
-```bash
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-```
-
-3. Install dependencies:
-```bash
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-```
-
-4. Download required model weights:
-```bash
 python scripts/download_models.py
-```
-
-5. Set up environment variables:
-```bash
-cp .env.example .env
-# Edit .env with your configuration
-```
-
-6. Install frontend dependencies:
-```bash
-cd frontend
-npm install
-```
-
-## Usage
-
-1. Start the backend server:
-```bash
 python -m app.main
 ```
 
-2. Start the frontend dev server:
+In a second terminal:
+
 ```bash
 cd frontend
+npm ci
 npm run dev
 ```
 
-3. The API will be available at `http://localhost:8000`
-4. The frontend will be available at `http://localhost:3000`
+Open the UI at `http://localhost:3000`. The API defaults to `http://localhost:8000`. To change the API destination, set `VITE_API_URL` before starting Vite. Client-side environment values are public. Configure `ALLOWED_ORIGINS`, `MAX_UPLOAD_MB`, `HOST`, `PORT` and `RELOAD` in the backend process environment if needed.
 
-## API Endpoints
+## Try a sample
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/analyze` | Submit multimodal data (text + files) for combined analysis |
-| POST | `/analyze/image` | Analyze a single image file |
-| POST | `/analyze/audio` | Analyze a single audio file |
-| POST | `/analyze/video` | Analyze a single video file |
-| POST | `/analyze/text` | Analyze text symptoms |
-| GET | `/history` | Retrieve past analysis results |
-| GET | `/health` | Health check |
-
-### Example: Analyze an Image
-
-```python
-import requests
-
-with open('skin_photo.jpg', 'rb') as f:
-    response = requests.post(
-        'http://localhost:8000/analyze/image',
-        files={'file': ('skin_photo.jpg', f)}
-    )
-print(response.json())
-```
-
-### Example: Analyze Text Symptoms
-
-```python
-import requests
-
-response = requests.post(
-    'http://localhost:8000/analyze/text',
-    json={'text': 'Patient reports persistent cough and fatigue'}
-)
-print(response.json())
-```
-
-### Example: Combined Multimodal Analysis
-
-```python
-import requests
-
-files = {
-    'image': ('image.jpg', open('image.jpg', 'rb')),
-    'audio': ('audio.wav', open('audio.wav', 'rb')),
-    'video': ('video.mp4', open('video.mp4', 'rb'))
-}
-
-data = {
-    'text': 'Patient reports persistent cough and fatigue'
-}
-
-response = requests.post('http://localhost:8000/analyze', files=files, data=data)
-print(response.json())
-```
-
-## Tests
-
-The API tests run without the ML models (they use a small fake), so they're quick:
+Choose an input type, enter fictional text or select a sample file, then click **Analyze sample**. The UI accepts files up to 10 MiB and text up to 5,000 characters. You can also call the JSON endpoint directly:
 
 ```bash
-pip install fastapi==0.104.1 python-multipart==0.0.20 "httpx<0.28" pytest
-pytest -q tests/
+curl -X POST http://localhost:8000/analyze/text -H 'Content-Type: application/json' -d '{"text":"Fictional sample for a software test"}'
 ```
 
-They also run on every push in GitHub Actions.
+| Endpoint | Input or response |
+| --- | --- |
+| POST /analyze/text | JSON object with a text field |
+| POST /analyze/image, /analyze/audio, /analyze/video | Multipart file named file. Returns a compact summary |
+| POST /analyze | Multipart text, image, audio or video. Returns raw research output, potentially including embeddings and landmarks |
+| GET /health | Process health |
+| GET /history | Empty list. There is no record store |
 
-## Configuration notes
+## Verification
 
-- `ALLOWED_ORIGINS`: comma-separated frontend URLs the API accepts (default `http://localhost:5173,http://localhost:3000`).
-- `MAX_UPLOAD_MB`: largest upload the API accepts (default 100).
-- `HOST` / `PORT` / `RELOAD`: used by `python -m app.main`; it listens on 127.0.0.1 unless you set `HOST`.
-- Keep API keys on the backend only. Anything in a `VITE_` variable is copied into the public frontend bundle.
+The API tests exercise validation, temporary file cleanup, private error handling and summary generation using a substitute orchestrator. They do not evaluate the models.
 
-## Safety & Ethics
+```bash
+python -m pip install -r requirements-test.txt
+python -m pytest -q tests
+cd frontend
+npm ci
+npx tsc -p tsconfig.app.json --noEmit
+npm run build
+```
 
-- This AI system is not a replacement for professional medical advice
-- Always consult with healthcare professionals for proper diagnosis and treatment
-- The system maintains user privacy and complies with HIPAA/GDPR regulations
-- All data is processed locally and not stored permanently
+The mobile browser smoke check covers all four input modes using a built frontend and stubbed API. From the frontend directory, install Python Playwright, run `python -m playwright install chromium`, then run `python qa/smoke.py`. Set `CHROMIUM_PATH` to use a locally installed Chromium executable.
 
-## Contributing
+## Limitations
 
-1. Fork the repository
-2. Create a feature branch
-3. Commit your changes
-4. Push to the branch
-5. Create a Pull Request
+The text classifier has an untrained classification head and symptom extraction is incomplete. General image, pose and audio features do not establish clinical findings. The UI omits raw vectors and confidence percentages. The legacy combined endpoint returns research data and should run only in a trusted environment. Analysis responses request no HTTP caching. Hosts, proxies and clients can have their own storage and logging policies.
 
-## License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-## Acknowledgments
-
-- Medical imaging datasets: ISIC, HAM10000, Breast Cancer Wisconsin, NIH Chest X-rays
-- Audio datasets: Coswara, Parkinson's Voice Initiative
-- Video datasets: Parkinson's Gait Dataset, Facial Expression Datasets
-- AI models: CLIP, SAM, EfficientNet, YOLOv8, DINOv2, Whisper, HuBERT
+The development API is unauthenticated and loads large models. Keep it bound to loopback. A shared deployment would need authentication, quotas, media processing resource limits, independent dependency review and privacy review. A model-backed smoke test with synthetic inputs and reproducible weight versions is the next validation milestone.
