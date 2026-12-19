@@ -78,6 +78,15 @@ See `.env.example` and `frontend/.env.example`. The backend reads these from the
 | `VITE_API_URL` (frontend) | `http://localhost:8000` | API base URL. Public in the bundle; never put secrets in it |
 | `API_ORIGIN` (frontend `npm start`) | `VITE_API_URL` or `http://localhost:8000` | API origin allowed in the Express server's Content-Security-Policy `connect-src`; set it to match the `VITE_API_URL` the app was built with. A relative path such as `/api` means the same origin. Inline-script hashes are recomputed when `dist/index.html` changes, so a rebuild needs no restart |
 
+## Synthetic demo
+
+```bash
+pip install -r requirements-web.txt
+python -m scripts.demo
+```
+
+Runs the real API in-process in inspection mode on the bundled SYNTHETIC samples (`scripts/demo_samples/`, generated media and `tests/fixtures/black-frame.mp4`), with no models and no network. It prints "Research demo on synthetic data. Not medical advice.", one JSON line per sample (including the red-flag guard on a fictional note), and gives the same output on every run. Temporary files go to a private directory that is removed on exit, the access token is generated per run and never printed, and identifiers such as emails, record numbers and phone numbers are masked in log lines. `tests/test_demo.py` checks all of this.
+
 ## Tests and checks
 
 ```bash
