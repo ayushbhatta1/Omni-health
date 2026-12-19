@@ -8,7 +8,7 @@ import { analyzeImage, analyzeAudio, analyzeVideo, analyzeText, ApiError, type A
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_CHARS = 5000;
 // Mirrors app/safety.py DISCLAIMER so the notice shows before anything is sent
-const NOTICE = 'This is an informational screening aid for research use, not a diagnosis. It has no established clinical accuracy. For any health concern, talk to a doctor or other qualified clinician.';
+const NOTICE = 'This is research prototype output, not a diagnosis or medical advice. It has no established clinical accuracy. For any health concern, talk to a doctor or other qualified clinician.';
 const media = {
   image: { accept: '.png,.jpg,.jpeg,.gif,image/png,image/jpeg,image/gif', formats: 'PNG, JPEG or GIF', send: analyzeImage },
   audio: { accept: '.mp3,.wav,.ogg,.m4a,audio/mpeg,audio/wav,audio/ogg,audio/mp4', formats: 'MP3, WAV, OGG or M4A', send: analyzeAudio },

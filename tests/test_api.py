@@ -292,6 +292,7 @@ def test_every_assessment_carries_the_shared_disclaimer():
     assert combined["disclaimer"] == safety.DISCLAIMER and combined["urgent"] is False
     text = safety.DISCLAIMER.lower()
     assert "not a diagnosis" in text and "clinician" in text
+    assert "medical advice" in text and "screening" not in text
 
 
 @pytest.mark.parametrize("text", [
@@ -756,3 +757,9 @@ def test_logs_never_contain_uploaded_content_or_identifiers(monkeypatch, caplog)
     assert "RuntimeError" in caplog.text  # the failure itself is still logged
     for leak in ("SYN-0000042", "Test Person", "example.invalid", marker.decode()):
         assert leak not in caplog.text
+
+
+def test_ui_notice_matches_api_disclaimer():
+    with open(os.path.join(ROOT, "frontend", "src", "pages", "Analysis.tsx")) as f:
+        assert safety.DISCLAIMER in f.read()
+    assert "medical" not in main.app.title.lower()

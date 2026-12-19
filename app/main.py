@@ -20,7 +20,7 @@ from .safety import DISCLAIMER, urgent_message
 # path and exception type are logged.
 logger = logging.getLogger("omni_health")
 
-app = FastAPI(title="Medical AI Assistant API")
+app = FastAPI(title="Omni Health Lab research API")
 
 
 # CORS: only the listed frontend origins (comma-separated in ALLOWED_ORIGINS).
@@ -442,7 +442,7 @@ async def analyze_video(file: UploadFile = File(...), inspect: bool = False):
 
 @app.post("/analyze/text", response_model=AnalysisResponse)
 async def analyze_text(request: TextRequest, inspect: bool = False):
-    """Analyze text symptoms."""
+    """Process a synthetic or de-identified text sample."""
     text = request.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="Text is empty")
@@ -466,7 +466,7 @@ async def analyze_input(
     audio: UploadFile | None = File(None),
     video: UploadFile | None = File(None)
 ):
-    """Analyze any combination of multimodal medical inputs."""
+    """Process any combination of synthetic or de-identified research inputs."""
     image_path = None
     audio_path = None
     video_path = None
