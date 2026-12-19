@@ -200,8 +200,13 @@ def _save_upload(upload: UploadFile, content: bytes) -> str:
     """
     suffix = os.path.splitext(os.path.basename(upload.filename or ""))[1].lower()[:10]
     fd, path = tempfile.mkstemp(prefix="upload_", suffix=suffix)
-    with os.fdopen(fd, "wb") as f:
-        f.write(content)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(content)
+    except BaseException:
+        # The caller never sees this path, so remove the partial file here (e.g. disk full)
+        _cleanup(path)
+        raise
     return path
 
 

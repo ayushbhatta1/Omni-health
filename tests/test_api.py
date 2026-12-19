@@ -724,3 +724,16 @@ def test_jsonable_branches():
     assert main._jsonable({"a": WithToList(), "b": (x for x in (1, "s")), "c": object(),
                            "d": None, "face_data": [1]}) == {
         "a": [1, 2], "b": [1, "s"], "c": None, "d": None}
+
+
+def test_failed_temp_write_leaves_no_file(monkeypatch, tmp_path, caplog):
+    monkeypatch.setattr(main.tempfile, "tempdir", str(tmp_path))
+
+    def disk_full(fd, mode):
+        os.close(fd)
+        raise OSError("No space left on device")
+    monkeypatch.setattr(main.os, "fdopen", disk_full)
+    res = client.post("/analyze/image", files={"file": ("a.png", PNG, "image/png")})
+    assert res.status_code == 500
+    assert res.json() == {"detail": "Internal server error"}
+    assert list(tmp_path.iterdir()) == []
