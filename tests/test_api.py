@@ -4,9 +4,11 @@ The real AIOrchestrator loads torch, YOLO and other models, so these tests swap
 in a small fake before importing the app. Run with:  pytest tests/
 """
 import os
+import secrets
 import sys
 import types
 
+import httpx
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -37,7 +39,23 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app import main  # noqa: E402
 
+
+class ResearchTestAuth(httpx.Auth):
+    def auth_flow(self, request):
+        key = "OMNI_RAW_TOKEN" if request.url.path == "/analyze" else "OMNI_ACCESS_TOKEN"
+        request.headers["Authorization"] = "Bearer " + os.environ[key]
+        yield request
+
+
+@pytest.fixture(autouse=True)
+def research_tokens(monkeypatch):
+    monkeypatch.setenv("OMNI_ACCESS_TOKEN", secrets.token_urlsafe(32))
+    monkeypatch.setenv("OMNI_RAW_TOKEN", secrets.token_urlsafe(32))
+    monkeypatch.setenv("OMNI_REQUESTS_PER_MINUTE", "1000")
+
+
 client = TestClient(main.app)
+client.auth = ResearchTestAuth()
 
 # Just the signature; the fake orchestrator never decodes it
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8
@@ -274,6 +292,7 @@ def test_every_assessment_carries_the_shared_disclaimer():
     assert combined["disclaimer"] == safety.DISCLAIMER and combined["urgent"] is False
     text = safety.DISCLAIMER.lower()
     assert "not a diagnosis" in text and "clinician" in text
+    assert "medical advice" in text and "screening" not in text
 
 
 @pytest.mark.parametrize("text", [
@@ -406,7 +425,8 @@ def test_inference_runs_off_the_event_loop_two_at_a_time(monkeypatch):
 
     async def scenario():
         transport = httpx.ASGITransport(app=main.app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
+        async with httpx.AsyncClient(transport=transport, base_url="http://test",
+                                     auth=ResearchTestAuth()) as ac:
             jobs = [asyncio.create_task(ac.post("/analyze/text", json={"text": "mild headache"}))
                     for _ in range(4)]
             for _ in range(200):
@@ -450,7 +470,8 @@ def test_busy_server_returns_503_with_retry_after(monkeypatch):
 
     async def scenario():
         transport = httpx.ASGITransport(app=main.app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
+        async with httpx.AsyncClient(transport=transport, base_url="http://test",
+                                     auth=ResearchTestAuth()) as ac:
             jobs = [asyncio.create_task(ac.post("/analyze/text", json={"text": "mild headache"}))
                     for _ in range(2 + main.MAX_WAITING)]
             for _ in range(200):
@@ -621,6 +642,39 @@ def test_condition_names_never_reach_the_response(monkeypatch):
     assert "Migraine" not in res.text
 
 
+def test_research_tokens_are_required_and_scoped(monkeypatch):
+    with TestClient(main.app) as anonymous:
+        assert anonymous.get("/session").status_code == 401
+        summary = {"Authorization": "Bearer " + os.environ["OMNI_ACCESS_TOKEN"]}
+        assert anonymous.get("/session", headers=summary).json() == {"scope": "summary"}
+        response = anonymous.post("/analyze", data={"text": "sample"}, headers=summary)
+        assert response.status_code == 401
+        monkeypatch.setenv("OMNI_RAW_TOKEN", os.environ["OMNI_ACCESS_TOKEN"])
+        assert anonymous.post("/analyze", headers=summary).status_code == 503
+        monkeypatch.setenv("OMNI_ACCESS_TOKEN", "API_ key")
+        assert anonymous.get("/session").status_code == 503
+
+
+def test_research_quota_stops_processing(monkeypatch):
+    before = len(main.ai_orchestrator.calls)
+    monkeypatch.setenv("OMNI_REQUESTS_PER_MINUTE", "0")
+    response = client.post("/analyze/text", json={"text": "sample"})
+    assert response.status_code == 429
+    assert int(response.headers["retry-after"]) > 0
+    assert len(main.ai_orchestrator.calls) == before
+
+
+def test_inspection_preserves_red_flag_guard_and_skips_models():
+    before = len(main.ai_orchestrator.calls)
+    ordinary = client.post("/analyze/text?inspect=true", json={"text": "sample note"}).json()
+    assert ordinary["findings"] == ["Text contains 11 characters and 2 words."]
+    assert ordinary["confidence"] is None
+    assert ordinary["mode"] == "inspection"
+    urgent = client.post("/analyze/text?inspect=true", json={"text": "chest pain"}).json()
+    assert urgent["urgent"]
+    assert len(main.ai_orchestrator.calls) == before
+
+
 def test_malformed_json_gets_plain_message():
     res = client.post("/analyze/text", content=b'{"text": ',
                       headers={"content-type": "application/json"})
@@ -671,3 +725,41 @@ def test_jsonable_branches():
     assert main._jsonable({"a": WithToList(), "b": (x for x in (1, "s")), "c": object(),
                            "d": None, "face_data": [1]}) == {
         "a": [1, 2], "b": [1, "s"], "c": None, "d": None}
+
+
+def test_failed_temp_write_leaves_no_file(monkeypatch, tmp_path, caplog):
+    monkeypatch.setattr(main.tempfile, "tempdir", str(tmp_path))
+
+    def disk_full(fd, mode):
+        os.close(fd)
+        raise OSError("No space left on device")
+    monkeypatch.setattr(main.os, "fdopen", disk_full)
+    res = client.post("/analyze/image", files={"file": ("a.png", PNG, "image/png")})
+    assert res.status_code == 500
+    assert res.json() == {"detail": "Internal server error"}
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_logs_never_contain_uploaded_content_or_identifiers(monkeypatch, caplog):
+    # Synthetic identifiers only
+    note = "SYNTHETIC note for Test Person, MRN SYN-0000042, test.person@example.invalid"
+    marker = b"SYNTHETIC-PIXEL-MARKER"
+    caplog.set_level("DEBUG")
+    assert client.post("/analyze/text", json={"text": note}).status_code == 200
+    image = {"file": ("SYN-0000042.png", PNG + marker, "image/png")}
+    assert client.post("/analyze/image", params={"inspect": "true"}, files=image).status_code == 200
+    assert client.post("/analyze", data={"text": note}).status_code == 200
+
+    def crash(**kwargs):
+        raise RuntimeError(note)
+    monkeypatch.setattr(main.ai_orchestrator, "analyze_input", crash)
+    assert client.post("/analyze/text", json={"text": note}).status_code == 500
+    assert "RuntimeError" in caplog.text  # the failure itself is still logged
+    for leak in ("SYN-0000042", "Test Person", "example.invalid", marker.decode()):
+        assert leak not in caplog.text
+
+
+def test_ui_notice_matches_api_disclaimer():
+    with open(os.path.join(ROOT, "frontend", "src", "pages", "Analysis.tsx")) as f:
+        assert safety.DISCLAIMER in f.read()
+    assert "medical" not in main.app.title.lower()

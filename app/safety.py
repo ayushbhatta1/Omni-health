@@ -16,7 +16,7 @@ import re
 import unicodedata
 
 DISCLAIMER = (
-    "This is an informational screening aid for research use, not a diagnosis. "
+    "This is research prototype output, not a diagnosis or medical advice. "
     "It has no established clinical accuracy. For any health concern, talk to a "
     "doctor or other qualified clinician."
 )

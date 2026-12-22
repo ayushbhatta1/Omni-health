@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from .access import ResearchAccess
 from .ai_models.errors import InputDecodeError, ModelUnavailableError
 from .ai_models.orchestrator import AIOrchestrator
 from .safety import DISCLAIMER, urgent_message
@@ -19,7 +20,7 @@ from .safety import DISCLAIMER, urgent_message
 # path and exception type are logged.
 logger = logging.getLogger("omni_health")
 
-app = FastAPI(title="Medical AI Assistant API")
+app = FastAPI(title="Omni Health Lab research API")
 
 
 # CORS: only the listed frontend origins (comma-separated in ALLOWED_ORIGINS).
@@ -136,10 +137,17 @@ class TextRequest(BaseModel):
 class AnalysisResponse(BaseModel):
     findings: list[str]
     recommendations: list[str]
-    confidence: float
+    confidence: float | None
+    mode: str = "model"
+    uncertainty: str = "Clinical accuracy has not been evaluated."
     disclaimer: str = DISCLAIMER
     urgent: bool = False
     urgent_message: str | None = None
+
+
+def _inspection(summary):
+    return AnalysisResponse(findings=[summary], recommendations=[], confidence=None,
+                            mode="inspection", uncertainty="No model ran for this inspection.")
 
 
 def _urgent_response(message: str) -> AnalysisResponse:
@@ -192,8 +200,13 @@ def _save_upload(upload: UploadFile, content: bytes) -> str:
     """
     suffix = os.path.splitext(os.path.basename(upload.filename or ""))[1].lower()[:10]
     fd, path = tempfile.mkstemp(prefix="upload_", suffix=suffix)
-    with os.fdopen(fd, "wb") as f:
-        f.write(content)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(content)
+    except BaseException:
+        # The caller never sees this path, so remove the partial file here (e.g. disk full)
+        _cleanup(path)
+        raise
     return path
 
 
@@ -273,6 +286,7 @@ class BodySizeLimit:
 
 # Added before the middleware below, so it runs inside it and its 413 gets the same headers
 app.add_middleware(BodySizeLimit)
+app.add_middleware(ResearchAccess)
 
 
 @app.middleware("http")
@@ -289,7 +303,7 @@ async def private_analysis_responses(request, call_next):
             logger.error("Unhandled %s on %s %s",
                          type(exc).__name__, request.method, request.url.path)
             response = _error(500, "Internal server error")
-    if request.url.path.startswith("/analyze"):
+    if request.url.path.startswith("/analyze") or request.url.path.rstrip("/") == "/session":
         response.headers["Cache-Control"] = "no-store"
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
@@ -304,7 +318,7 @@ app.add_middleware(
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=False,
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization"],
     # The frontend reads Retry-After to tell a busy server from a missing model
     expose_headers=["Retry-After"],
 )
@@ -382,9 +396,11 @@ def _to_response(results: dict) -> AnalysisResponse:
 # --- Individual endpoints (match frontend api.ts) ---
 
 @app.post("/analyze/image", response_model=AnalysisResponse)
-async def analyze_image(file: UploadFile = File(...)):
+async def analyze_image(file: UploadFile = File(...), inspect: bool = False):
     """Analyze a single image file."""
     content = await _read_upload(file, "image")
+    if inspect:
+        return _inspection(f"Recognized {file.content_type} signature, {len(content):,} bytes.")
     path = _save_upload(file, content)
     del content  # don't hold the upload in memory while waiting for a slot
     try:
@@ -395,9 +411,11 @@ async def analyze_image(file: UploadFile = File(...)):
 
 
 @app.post("/analyze/audio", response_model=AnalysisResponse)
-async def analyze_audio(file: UploadFile = File(...)):
+async def analyze_audio(file: UploadFile = File(...), inspect: bool = False):
     """Analyze a single audio file."""
     content = await _read_upload(file, "audio")
+    if inspect:
+        return _inspection(f"Recognized {file.content_type} signature, {len(content):,} bytes.")
     path = _save_upload(file, content)
     del content  # don't hold the upload in memory while waiting for a slot
     try:
@@ -408,9 +426,11 @@ async def analyze_audio(file: UploadFile = File(...)):
 
 
 @app.post("/analyze/video", response_model=AnalysisResponse)
-async def analyze_video(file: UploadFile = File(...)):
+async def analyze_video(file: UploadFile = File(...), inspect: bool = False):
     """Analyze a single video file."""
     content = await _read_upload(file, "video")
+    if inspect:
+        return _inspection(f"Recognized {file.content_type} signature, {len(content):,} bytes.")
     path = _save_upload(file, content)
     del content  # don't hold the upload in memory while waiting for a slot
     try:
@@ -421,8 +441,8 @@ async def analyze_video(file: UploadFile = File(...)):
 
 
 @app.post("/analyze/text", response_model=AnalysisResponse)
-async def analyze_text(request: TextRequest):
-    """Analyze text symptoms."""
+async def analyze_text(request: TextRequest, inspect: bool = False):
+    """Process a synthetic or de-identified text sample."""
     text = request.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="Text is empty")
@@ -431,6 +451,8 @@ async def analyze_text(request: TextRequest):
     message = urgent_message(text)
     if message:
         return _urgent_response(message)
+    if inspect:
+        return _inspection(f"Text contains {len(text)} characters and {len(text.split())} words.")
     results = await _infer(text=text)
     return _to_response(results)
 
@@ -444,7 +466,7 @@ async def analyze_input(
     audio: UploadFile | None = File(None),
     video: UploadFile | None = File(None)
 ):
-    """Analyze any combination of multimodal medical inputs."""
+    """Process any combination of synthetic or de-identified research inputs."""
     image_path = None
     audio_path = None
     video_path = None
@@ -476,6 +498,11 @@ async def analyze_input(
         _cleanup(image_path)
         _cleanup(audio_path)
         _cleanup(video_path)
+
+
+@app.get("/session")
+async def verify_session():
+    return {"scope": "summary"}
 
 
 @app.get("/health")

@@ -1,0 +1,3 @@
+SYNTHETIC SAMPLE - fictional, generated for a software demo. Not a real person or record.
+Name: Demo Person  MRN: SYN-0000042  Email: demo.person@example.invalid
+Fictional note: mild seasonal sniffles for two days, otherwise feels fine.

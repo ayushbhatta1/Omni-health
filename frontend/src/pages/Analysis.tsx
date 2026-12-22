@@ -8,7 +8,7 @@ import { analyzeImage, analyzeAudio, analyzeVideo, analyzeText, ApiError, type A
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_CHARS = 5000;
 // Mirrors app/safety.py DISCLAIMER so the notice shows before anything is sent
-const NOTICE = 'This is an informational screening aid for research use, not a diagnosis. It has no established clinical accuracy. For any health concern, talk to a doctor or other qualified clinician.';
+const NOTICE = 'This is research prototype output, not a diagnosis or medical advice. It has no established clinical accuracy. For any health concern, talk to a doctor or other qualified clinician.';
 const media = {
   image: { accept: '.png,.jpg,.jpeg,.gif,image/png,image/jpeg,image/gif', formats: 'PNG, JPEG or GIF', send: analyzeImage },
   audio: { accept: '.mp3,.wav,.ogg,.m4a,audio/mpeg,audio/wav,audio/ogg,audio/mp4', formats: 'MP3, WAV, OGG or M4A', send: analyzeAudio },
@@ -20,6 +20,7 @@ const title = (mode: Mode) => mode[0].toUpperCase() + mode.slice(1);
 
 function Intake({ mode }: { mode: Mode }) {
   const id = useId();
+  const [inspect, setInspect] = useState(true);
   const [file, setFile] = useState<File | null>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -75,8 +76,8 @@ function Intake({ mode }: { mode: Mode }) {
     if (focusLoading) setFocusTo('loading');
     try {
       const response = mode === 'text'
-        ? await analyzeText(text.trim(), abort.signal)
-        : await media[mode].send(file!, abort.signal);
+        ? await analyzeText(text.trim(), abort.signal, inspect)
+        : await media[mode].send(file!, abort.signal, inspect);
       setResult(response);
     } catch (err) {
       if (abort.signal.aborted) return;
@@ -128,6 +129,15 @@ function Intake({ mode }: { mode: Mode }) {
           )}
           <p id={`${id}-help`} className={overLimit ? 'field__error' : 'field__help'}>{help}</p>
           {fieldError && <p id={`${id}-error`} className="field__error" role="alert">{fieldError}</p>}
+        </div>
+        <div className="field">
+          <label htmlFor={id + '-method'}>Processing method</label>
+          <select id={id + '-method'} disabled={busy} value={inspect ? 'inspect' : 'model'} onChange={e => {
+            reset(); setInspect(e.target.value === 'inspect');
+          }}>
+            <option value="inspect">Inspect input · no model weights needed</option>
+            <option value="model">Run experimental model</option>
+          </select>
         </div>
         <div className="form__actions">
           <button type="submit" className="button" ref={submitButton} disabled={!ready || busy}
