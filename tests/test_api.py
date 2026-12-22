@@ -292,6 +292,7 @@ def test_every_assessment_carries_the_shared_disclaimer():
     assert combined["disclaimer"] == safety.DISCLAIMER and combined["urgent"] is False
     text = safety.DISCLAIMER.lower()
     assert "not a diagnosis" in text and "clinician" in text
+    assert "medical advice" in text and "screening" not in text
 
 
 @pytest.mark.parametrize("text", [
@@ -724,3 +725,41 @@ def test_jsonable_branches():
     assert main._jsonable({"a": WithToList(), "b": (x for x in (1, "s")), "c": object(),
                            "d": None, "face_data": [1]}) == {
         "a": [1, 2], "b": [1, "s"], "c": None, "d": None}
+
+
+def test_failed_temp_write_leaves_no_file(monkeypatch, tmp_path, caplog):
+    monkeypatch.setattr(main.tempfile, "tempdir", str(tmp_path))
+
+    def disk_full(fd, mode):
+        os.close(fd)
+        raise OSError("No space left on device")
+    monkeypatch.setattr(main.os, "fdopen", disk_full)
+    res = client.post("/analyze/image", files={"file": ("a.png", PNG, "image/png")})
+    assert res.status_code == 500
+    assert res.json() == {"detail": "Internal server error"}
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_logs_never_contain_uploaded_content_or_identifiers(monkeypatch, caplog):
+    # Synthetic identifiers only
+    note = "SYNTHETIC note for Test Person, MRN SYN-0000042, test.person@example.invalid"
+    marker = b"SYNTHETIC-PIXEL-MARKER"
+    caplog.set_level("DEBUG")
+    assert client.post("/analyze/text", json={"text": note}).status_code == 200
+    image = {"file": ("SYN-0000042.png", PNG + marker, "image/png")}
+    assert client.post("/analyze/image", params={"inspect": "true"}, files=image).status_code == 200
+    assert client.post("/analyze", data={"text": note}).status_code == 200
+
+    def crash(**kwargs):
+        raise RuntimeError(note)
+    monkeypatch.setattr(main.ai_orchestrator, "analyze_input", crash)
+    assert client.post("/analyze/text", json={"text": note}).status_code == 500
+    assert "RuntimeError" in caplog.text  # the failure itself is still logged
+    for leak in ("SYN-0000042", "Test Person", "example.invalid", marker.decode()):
+        assert leak not in caplog.text
+
+
+def test_ui_notice_matches_api_disclaimer():
+    with open(os.path.join(ROOT, "frontend", "src", "pages", "Analysis.tsx")) as f:
+        assert safety.DISCLAIMER in f.read()
+    assert "medical" not in main.app.title.lower()

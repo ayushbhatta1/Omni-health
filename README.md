@@ -78,6 +78,15 @@ See `.env.example` and `frontend/.env.example`. The backend reads these from the
 | `VITE_API_URL` (frontend) | `http://localhost:8000` | API base URL. Public in the bundle; never put secrets in it |
 | `API_ORIGIN` (frontend `npm start`) | `VITE_API_URL` or `http://localhost:8000` | API origin allowed in the Express server's Content-Security-Policy `connect-src`; set it to match the `VITE_API_URL` the app was built with. A relative path such as `/api` means the same origin. Inline-script hashes are recomputed when `dist/index.html` changes, so a rebuild needs no restart |
 
+## Synthetic demo
+
+```bash
+pip install -r requirements-web.txt
+python -m scripts.demo
+```
+
+Runs the real API in-process in inspection mode on the bundled SYNTHETIC samples (`scripts/demo_samples/`, generated media and `tests/fixtures/black-frame.mp4`), with no models and no network. It prints "Research demo on synthetic data. Not medical advice.", one JSON line per sample (including the red-flag guard on a fictional note), and gives the same output on every run. Temporary files go to a private directory that is removed on exit, the access token is generated per run and never printed, and identifiers such as emails, record numbers and phone numbers are masked in log lines. `tests/test_demo.py` checks all of this.
+
 ## Tests and checks
 
 ```bash
@@ -97,7 +106,7 @@ The mobile browser smoke check covers all four input modes using a built fronten
 
 ## Clinical limitations
 
-- Nothing this app returns is a diagnosis. Every assessment response carries a `disclaimer` field (one constant in `app/safety.py`) saying it is an informational screening aid and to see a clinician, and the UI shows it on every result.
+- Nothing this app returns is a diagnosis. Every assessment response carries a `disclaimer` field (one constant in `app/safety.py`) saying it is research prototype output, not a diagnosis or medical advice, and to see a clinician, and the UI shows it on every result.
 - The models have no established clinical accuracy, sensitivity or specificity. No clinical validation has been done.
 - Emergency guard: before any model runs, text input is checked against a keyword list of red-flag symptoms (chest pain, difficulty breathing, stroke signs such as face drooping or slurred speech, severe bleeding, coughing or vomiting blood, fainting or collapse, choking, sudden numbness, anaphylaxis, overdose, suicidal thoughts or self-harm). On a match the API returns `urgent: true` and an `urgent_message` telling the person to call their local emergency number (911 in the US), or to call or text 988 for suicidal thoughts, and no model output. This works even when the models are not installed. It is a simple keyword screen: it can miss phrasings. Text is normalised first (Unicode NFKC, curly apostrophes straightened, lowercase, whitespace collapsed; "cant"/"can not" match too). An emergency phrase directly after "no", "not", "denies" or "denied" ("no chest pain") is skipped; other negations still flag, and crisis language is never skipped. It does not check images, audio or video.
 
