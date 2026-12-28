@@ -4,6 +4,9 @@ from pathlib import Path
 # so a file planted in whatever directory the server starts from can't be loaded.
 MODELS_DIR = Path(__file__).resolve().parents[2] / "models"
 YOLO_WEIGHTS = MODELS_DIR / "yolov8n.pt"
+# MediaPipe Tasks models, fetched by scripts/download_models.py
+POSE_MODEL = MODELS_DIR / "pose_landmarker_full.task"
+FACE_MODEL = MODELS_DIR / "face_landmarker.task"
 
 # TODO(model pinning): pass revision="<commit sha>" and use_safetensors=True to every
 # from_pretrained call once the Hub can be checked. huggingface.co was unreachable

@@ -5,7 +5,7 @@ import cv2
 import mediapipe as mp
 from ultralytics import YOLO
 
-from . import YOLO_WEIGHTS
+from . import FACE_MODEL, POSE_MODEL, YOLO_WEIGHTS
 from .errors import InputDecodeError
 
 SAMPLE_EVERY = 30  # run the models on every 30th frame
@@ -28,12 +28,38 @@ def _usable_fps(fps) -> float:
         return DEFAULT_FPS
     return fps if math.isfinite(fps) and 0 < fps <= MAX_FPS else DEFAULT_FPS
 
+def _pose():
+    vision = mp.tasks.vision
+    return vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(
+        base_options=mp.tasks.BaseOptions(model_asset_path=str(POSE_MODEL)),
+        running_mode=vision.RunningMode.VIDEO))
+
+
+def _face():
+    vision = mp.tasks.vision
+    return vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
+        base_options=mp.tasks.BaseOptions(model_asset_path=str(FACE_MODEL)),
+        running_mode=vision.RunningMode.VIDEO))
+
+
+def _mp_image(frame):
+    """A BGR OpenCV frame as an RGB MediaPipe image."""
+    return mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+
+
+def _timestamp_ms(frame_index, fps) -> int:
+    return int(frame_index * 1000 / fps)
+
+
 class VideoAnalyzer:
     def __init__(self):
-        # MediaPipe graphs keep per-stream state and are not thread-safe, so Pose and
-        # FaceMesh are created per call. The YOLO model is shared, so calls are serialised.
-        self.mp_pose = mp.solutions.pose
-        self.mp_face = mp.solutions.face_mesh
+        # MediaPipe landmarkers keep per-stream state and are not thread-safe, so they
+        # are created per call. The YOLO model is shared, so calls are serialised.
+        for path in (POSE_MODEL, FACE_MODEL):
+            if not path.is_file():
+                raise FileNotFoundError(
+                    f"MediaPipe model {path.name} is missing from models/; "
+                    "run python scripts/download_models.py")
         self.yolo_model = YOLO(str(YOLO_WEIGHTS))
         self._yolo_lock = threading.Lock()
 
@@ -53,13 +79,14 @@ class VideoAnalyzer:
         try:
             if _too_large(cap.get(cv2.CAP_PROP_FRAME_WIDTH), cap.get(cv2.CAP_PROP_FRAME_HEIGHT)):
                 raise InputDecodeError("video")
-            with self.mp_pose.Pose() as pose, self.mp_face.FaceMesh() as face:
+            with _pose() as pose, _face() as face:
                 return self._analyze_capture(cap, pose, face)
         finally:
             cap.release()
 
     def _analyze_capture(self, cap, pose, face):
-        max_frames = int(MAX_SECONDS * _usable_fps(cap.get(cv2.CAP_PROP_FPS)))
+        fps = _usable_fps(cap.get(cv2.CAP_PROP_FPS))
+        max_frames = int(MAX_SECONDS * fps)
         pose_frames = 0
         face_frames = 0
         detections = []
@@ -79,11 +106,10 @@ class VideoAnalyzer:
             if shape is not None and _too_large(shape[1], shape[0]):
                 raise InputDecodeError("video")  # the header understated the frame size
 
-            # Convert to RGB for MediaPipe
-            rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            if pose.process(rgb_frame).pose_landmarks:
+            image, ts = _mp_image(frame), _timestamp_ms(frame_count - 1, fps)
+            if pose.detect_for_video(image, ts).pose_landmarks:
                 pose_frames += 1
-            if face.process(rgb_frame).multi_face_landmarks:
+            if face.detect_for_video(image, ts).face_landmarks:
                 face_frames += 1
             with self._yolo_lock:
                 results = self.yolo_model(frame, verbose=False)
@@ -106,21 +132,21 @@ class VideoAnalyzer:
         """
         try:
             cap = cv2.VideoCapture(video_path)
+            fps = _usable_fps(cap.get(cv2.CAP_PROP_FPS))
             gait_data = []
-            pose = self.mp_pose.Pose()
+            pose = _pose()
+            i = 0
 
             while cap.isOpened():
                 ret, frame = cap.read()
                 if not ret:
                     break
 
-                # Convert to RGB for MediaPipe
-                rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-
                 # Analyze pose for gait
-                pose_results = pose.process(rgb_frame)
+                pose_results = pose.detect_for_video(_mp_image(frame), _timestamp_ms(i, fps))
+                i += 1
                 if pose_results.pose_landmarks:
-                    gait_data.append(pose_results.pose_landmarks.landmark)
+                    gait_data.append(pose_results.pose_landmarks[0])
 
             cap.release()
             pose.close()
@@ -136,21 +162,21 @@ class VideoAnalyzer:
         """
         try:
             cap = cv2.VideoCapture(video_path)
+            fps = _usable_fps(cap.get(cv2.CAP_PROP_FPS))
             facial_data = []
-            face = self.mp_face.FaceMesh()
+            face = _face()
+            i = 0
 
             while cap.isOpened():
                 ret, frame = cap.read()
                 if not ret:
                     break
 
-                # Convert to RGB for MediaPipe
-                rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-
                 # Analyze face
-                face_results = face.process(rgb_frame)
-                if face_results.multi_face_landmarks:
-                    facial_data.append(face_results.multi_face_landmarks[0].landmark)
+                face_results = face.detect_for_video(_mp_image(frame), _timestamp_ms(i, fps))
+                i += 1
+                if face_results.face_landmarks:
+                    facial_data.append(face_results.face_landmarks[0])
 
             cap.release()
             face.close()
