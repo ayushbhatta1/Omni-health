@@ -8,8 +8,14 @@ import secrets
 import sys
 import types
 
-import httpx
 import pytest
+
+# Same choice as starlette.testclient: httpx2 when installed (ultralytics 8.4
+# pulls it in), else httpx, so the auth class matches the client's package
+try:
+    import httpx2 as httpx
+except ModuleNotFoundError:
+    import httpx
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -407,8 +413,6 @@ def test_inference_runs_off_the_event_loop_two_at_a_time(monkeypatch):
     import threading
     import time
 
-    import httpx
-
     release = threading.Event()
     lock = threading.Lock()
     state = {"running": 0, "peak": 0}
@@ -450,8 +454,6 @@ def test_inference_runs_off_the_event_loop_two_at_a_time(monkeypatch):
 def test_busy_server_returns_503_with_retry_after(monkeypatch):
     import asyncio
     import threading
-
-    import httpx
 
     release = threading.Event()
     lock = threading.Lock()
