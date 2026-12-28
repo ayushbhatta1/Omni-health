@@ -1,5 +1,5 @@
-// Flat config for ESLint 8, using only the plugins in package.json
-// (@eslint/js ships with eslint itself).
+// Flat config for ESLint 10, using only the plugins in package.json
+// (@eslint/js is a direct devDependency since ESLint 9).
 import js from '@eslint/js'
 import tsPlugin from '@typescript-eslint/eslint-plugin'
 import tsParser from '@typescript-eslint/parser'
