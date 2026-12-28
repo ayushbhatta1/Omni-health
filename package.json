@@ -7,7 +7,7 @@
     "start": "node index.js/index.js"
   },
   "dependencies": {
-    "dotenv": "^16.5.0",
+    "dotenv": "^18.0.10",
     "express": "^5.1.0"
   }
 }
