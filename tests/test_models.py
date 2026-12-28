@@ -14,6 +14,10 @@ sys.path.insert(0, ROOT)
 def _import_fresh(monkeypatch, name, fakes):
     for mod, obj in fakes.items():
         monkeypatch.setitem(sys.modules, mod, obj)
+    if name == "video":  # any existing file stands in for the MediaPipe .task models
+        import app.ai_models as pkg
+        monkeypatch.setattr(pkg, "POSE_MODEL", pkg.Path(__file__))
+        monkeypatch.setattr(pkg, "FACE_MODEL", pkg.Path(__file__))
     monkeypatch.delitem(sys.modules, "app.ai_models." + name, raising=False)
     return importlib.import_module("app.ai_models." + name)
 
@@ -68,7 +72,7 @@ def _fake_video_modules(n_frames, fps, width=640, height=480):
     cv2.VideoCapture = Capture
     cv2.cvtColor = lambda frame, code: frame
 
-    landmarks = types.SimpleNamespace(landmark=[FakeLandmark(0.1)])
+    landmarks = [FakeLandmark(0.1)]
 
     class Processor:
         created = []
@@ -86,13 +90,24 @@ def _fake_video_modules(n_frames, fps, width=640, height=480):
         def close(self):
             self.closed = True
 
-        def process(self, frame):
+        @classmethod
+        def create_from_options(cls, options):
+            return cls()
+
+        def detect_for_video(self, image, timestamp_ms):
             cv2.processed += 1
-            return types.SimpleNamespace(pose_landmarks=landmarks, multi_face_landmarks=[landmarks])
+            return types.SimpleNamespace(pose_landmarks=[landmarks], face_landmarks=[landmarks])
 
     mp = types.ModuleType("mediapipe")
-    mp.solutions = types.SimpleNamespace(pose=types.SimpleNamespace(Pose=Processor),
-                                         face_mesh=types.SimpleNamespace(FaceMesh=Processor))
+    options = lambda **kw: types.SimpleNamespace(**kw)  # noqa: E731
+    mp.tasks = types.SimpleNamespace(
+        BaseOptions=options,
+        vision=types.SimpleNamespace(
+            PoseLandmarker=Processor, PoseLandmarkerOptions=options,
+            FaceLandmarker=Processor, FaceLandmarkerOptions=options,
+            RunningMode=types.SimpleNamespace(VIDEO="VIDEO")))
+    mp.Image = options
+    mp.ImageFormat = types.SimpleNamespace(SRGB=1)
     ultralytics = types.ModuleType("ultralytics")
     ultralytics.YOLO = FakeYOLO
     cv2.Processor = Processor
@@ -286,7 +301,7 @@ def test_mediapipe_graphs_are_per_call_and_closed(monkeypatch):
     assert created == []  # nothing shared is built at construction
     analyzer.analyze_video("a.mp4")
     analyzer.analyze_video("b.mp4")
-    assert len(created) == 4  # a Pose and a FaceMesh per call
+    assert len(created) == 4  # a pose and a face landmarker per call
     assert all(p.closed for p in created)
 
 
@@ -551,3 +566,31 @@ def test_load_failure_becomes_model_unavailable(monkeypatch):
     module = _real_orchestrator_module()
     with pytest.raises(ModelUnavailableError):
         module._load("text", ".does_not_exist", "Nothing")
+
+
+def test_video_without_mediapipe_models_names_the_download_script(monkeypatch, tmp_path):
+    fakes = _fake_video_modules(n_frames=1, fps=30.0)
+    video = _import_fresh(monkeypatch, "video", fakes)
+    monkeypatch.setattr(video, "POSE_MODEL", tmp_path / "pose_landmarker_full.task")
+    with pytest.raises(FileNotFoundError, match="download_models.py"):
+        video.VideoAnalyzer()
+
+
+def test_real_mediapipe_landmarkers_run_on_a_blank_frame(monkeypatch):
+    """Uses the installed MediaPipe and the downloaded .task models; skipped without them."""
+    pytest.importorskip("mediapipe")
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    from app.ai_models import FACE_MODEL, POSE_MODEL
+    if not (POSE_MODEL.is_file() and FACE_MODEL.is_file()):
+        pytest.skip("MediaPipe models not downloaded (scripts/download_models.py)")
+    ultralytics = types.ModuleType("ultralytics")
+    ultralytics.YOLO = FakeYOLO
+    video = _import_fresh(monkeypatch, "video", {"ultralytics": ultralytics})
+    monkeypatch.setattr(video, "POSE_MODEL", POSE_MODEL)
+    monkeypatch.setattr(video, "FACE_MODEL", FACE_MODEL)
+    frame = np.zeros((240, 320, 3), dtype=np.uint8)
+    with video._pose() as pose, video._face() as face:
+        image = video._mp_image(frame)
+        assert pose.detect_for_video(image, 0).pose_landmarks == []
+        assert face.detect_for_video(image, 0).face_landmarks == []

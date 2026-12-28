@@ -1,15 +1,15 @@
-# Full runtime: web stack + ML extras. Needs Python 3.11-3.12: Pillow 13 requires 3.11; numpy 1.26.2,
-# scipy 1.11.4 and mediapipe 0.10.21 have no wheels for Python 3.13.
+# Full runtime: web stack + ML extras. Needs Python 3.11-3.12: Pillow 13 requires 3.11; numpy 1.26.2 and
+# scipy 1.11.4 have no wheels for Python 3.13.
 # The API and tests alone only need requirements-web.txt / requirements-test.txt.
 -r requirements-web.txt
 transformers>=4.38,<5
 Pillow==13.0.0
 numpy==1.26.2
 opencv-python==4.8.1.78
-# 8.3.x loads weights correctly on torch>=2.6 (weights_only defaults to True)
-ultralytics==8.3.253
+# 8.3+ loads weights correctly on torch>=2.6 (weights_only defaults to True); 8.4 also pulls in httpx2
+ultralytics==8.4.249
 scipy==1.11.4
-mediapipe==0.10.21
+mediapipe==1.5.0
 torch>=2.1.0
 torchaudio>=2.1.0
 torchvision>=0.16.0
