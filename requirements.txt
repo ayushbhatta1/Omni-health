@@ -10,7 +10,7 @@ ultralytics==8.4.249
 scipy==1.18.1
 mediapipe==1.5.0
 torch>=2.1.0
-torchaudio>=2.1.0
+torchaudio>=2.11.1
 torchvision>=0.16.0
 # librosa 1.0 drops audioread, which app/ai_models/audio.py uses directly
 librosa>=0.10.0,<1
