@@ -39,7 +39,7 @@ For direct requests, provide the token in the Authorization bearer header. Suppl
 
 ### ML extras
 
-`requirements.txt` adds Transformers, PyTorch, Ultralytics, MediaPipe, OpenCV and librosa. Use **Python 3.11 or 3.12** for this optional stack. Pillow 13 requires Python 3.11 or newer, and the pinned SciPy and MediaPipe releases limit the upper version. The web-only installation remains separate. They need several GB of disk.
+`requirements.txt` adds Transformers, PyTorch, Ultralytics, MediaPipe, OpenCV and librosa. Use **Python 3.12** for this optional stack. SciPy 1.18 requires Python 3.12 or newer and NumPy 2. The web-only installation remains separate. They need several GB of disk.
 
 ```bash
 python3.12 -m venv .venv-ml
