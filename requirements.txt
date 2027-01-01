@@ -6,7 +6,7 @@ Pillow==13.0.0
 numpy>=2,<3
 opencv-python==4.14.0.94
 # 8.3+ loads weights correctly on torch>=2.6 (weights_only defaults to True); 8.4 also pulls in httpx2
-ultralytics==8.4.249
+ultralytics==8.4.265
 scipy==1.18.1
 mediapipe==1.5.0
 torch>=2.1.0
